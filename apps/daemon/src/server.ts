@@ -50,6 +50,10 @@ import { opencodeBrain, type Worker } from './brain/opencode-brain';
 import { applyBrainConfig, brain } from './brain/brain-router';
 import { BRAIN_DEFAULTS, resolveBrainChoices } from './brain/brain-choice';
 import { agyHookChanged, createCliBrains, type CliBrains } from './brain/cli-brains';
+import { isIdeId } from './ide/approvals';
+import { startIde } from './ide/boot';
+import type { IdeService } from './ide/service';
+import { IdeStreams, handleIdeMessage } from './ide/ws-contract';
 import { isBrainJob } from './brain/agy/approve';
 import type { BrainRun } from './brain/runs';
 import { hooksPath as agyHooksPath } from './agy/approval-hook';
@@ -541,6 +545,14 @@ export class DaemonServer {
    *  their sessions, approvals and forms, sends, Recent and transcripts. Yuri's server never sees
    *  those (events are per process), and her own sessions are filtered out of it. */
   private readonly opencodeWatch = createOpencodeWatch();
+  /** Yuri IDE (null until it starts, or when it could not: see startIdeRuntime). */
+  private ide: IdeService | null = null;
+  private ideStop: (() => void) | null = null;
+  private ideError: string | null = null;
+  private readonly ideStreams = new IdeStreams((ws, m) => {
+    const w = ws as WebSocket;
+    if (w.readyState === WebSocket.OPEN) w.send(JSON.stringify(m));
+  });
   /** The notch's agent watching (Claude Code / OpenCode / agy sessions the user runs). Like
    *  connectorApprovals it is NOT reset in closeSession(): those agents have nothing to do with
    *  the voice session. Started by startAgentWatch() (with opencodeWatch), stopped at shutdown. */
@@ -2107,7 +2119,8 @@ export class DaemonServer {
         this.memoryStatsMessage(),
         { type: 'activity_snapshot', events: activityLog.list() },
         { type: 'jobs_snapshot', jobs: jobManager.list() },
-        { type: 'permission_snapshot', requests: [...brain.listPermissions().map((r) => this.withJob(r)), ...this.approvals.list(), ...this.agentWatch.current().requests, ...this.connectorApprovals.list().map((r) => this.connectorCard(r))] },
+        { type: 'permission_snapshot', requests: [...brain.listPermissions().map((r) => this.withJob(r)), ...this.approvals.list(), ...this.agentWatch.current().requests, ...this.connectorApprovals.list().map((r) => this.connectorCard(r)), ...(this.ide?.approvals.snapshotCards() ?? [])] },
+        ...(this.ide ? [{ type: 'ide_state', state: this.ide.state(), status: this.ide.statuses() }, ...this.ide.approvals.pending_().map((request) => ({ type: 'ide_approval', request }))] : []),
         this.connectorsStateMessage(),
         this.routinesStateMessage(),
         this.specialistsStateMessage(),
@@ -2167,7 +2180,7 @@ export class DaemonServer {
         // data-only window closing must not end a session another one is using.
         this.endSessionIfUnowned();
       };
-      ws.on('close', () => { console.log('[YURI:daemon] Client disconnected'); cleanup(); });
+      ws.on('close', () => { console.log('[YURI:daemon] Client disconnected'); this.ideStreams.unsubscribeAll(ws); cleanup(); });
       ws.on('error', (err) => { console.error('[YURI:daemon] WebSocket error:', err); cleanup(); });
     });
   }
@@ -2453,6 +2466,11 @@ export class DaemonServer {
     // answers it. Checked first, or an `aw-` id would be sent to opencode and wait out its timeout.
     if (isWatchedId(id)) {
       this.agentWatch.reply(id, reply);
+      return;
+    }
+    // A Yuri IDE session's approval: its own broker answers the session host or the user's opencode.
+    if (isIdeId(id)) {
+      if (this.ide) await this.ide.replyApproval(id, reply);
       return;
     }
     // One of Yuri's own approvals (her tool calls or a connector write), not opencode's.
@@ -2809,11 +2827,32 @@ export class DaemonServer {
   async startAgentWatch(): Promise<void> {
     try { await this.agentWatch.start(); } catch (err) { console.error('[YURI:daemon] Agent watch failed to start:', err); }
     this.agentPlugins.start();
+    void this.startIdeRuntime();
     // Prime agent detection (a start / resume is refused for an agent not known to be installed).
     void this.agentPlugins.statusMessage().catch(() => {});
   }
 
+  /** Yuri IDE: the session host (left running on purpose — its sessions outlive the daemon) and the service. */
+  private async startIdeRuntime(): Promise<void> {
+    const res = await startIde({
+      db: getDb(),
+      broadcast: (m) => this.broadcast(m as Record<string, unknown>),
+      onOpencodeOwned: (ids) => this.opencodeWatch.skipSessions(ids),
+      log: (msg) => console.log(msg),
+    });
+    if (!res.ok) {
+      this.ideError = res.error;
+      activityLog.record({ kind: 'error', status: 'failed', title: 'Yuri IDE could not start', detail: res.error });
+      return;
+    }
+    this.ide = res.service;
+    this.ideStop = res.stop;
+    this.ide.streams = this.ideStreams;
+    this.ide.changed();
+  }
+
   async stopAgentWatch(): Promise<void> {
+    this.ideStop?.();
     this.agentPlugins.dispose();
     await this.agentWatch.stop().catch(() => {});
   }
@@ -4330,6 +4369,11 @@ ${agentsPromptBlock(agents)}` }] }],
         dismiss: (file) => this.dismissSpecialistImport(file),
       })
         .catch((e) => console.error('[YURI:daemon] specialist message failed:', e));
+      return;
+    }
+    if (this.ide && handleIdeMessage(this.ide, this.ideStreams, ws, payload, replyTo)) return;
+    if (!this.ide && typeof payload?.type === 'string' && payload.type.startsWith('ide_')) {
+      if (typeof payload.requestId === 'string') replyTo({ type: 'ide_result', requestId: payload.requestId, ok: false, error: this.ideError ?? 'Yuri IDE is starting' });
       return;
     }
     if (handleRoutineMessage(this.routines, payload, replyTo, (id) => getTaskScheduler().stop(id))) return;

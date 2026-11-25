@@ -28,18 +28,21 @@ export class IdeApprovals {
     if (this.pending.has(request.id)) return;
     this.pending.set(request.id, { request, origin });
     this.d.broadcast({ type: 'ide_approval', request });
-    if (request.kind !== 'tool') return;
+    if (request.kind === 'tool') this.d.broadcast({ type: 'permission_request', request: this.card(request) });
+  }
+
+  /** Pending tool approvals as shared-channel cards (the join snapshot's permission_snapshot). */
+  snapshotCards(): object[] { return this.toolCards().map((r) => this.card(r)); }
+
+  private card(request: IdeApprovalRequest): object {
     const text = request.detail || request.title;
-    this.d.broadcast({
-      type: 'permission_request',
-      request: {
-        id: request.id, sessionId: request.sessionId, directory: this.d.sessionDir(request.sessionId),
-        kind: 'agent', patterns: [text], always: request.canAlways ? [text] : [],
-        ...(request.detail ? { target: request.detail } : {}),
-        action: `wants to use ${request.title}`, askedAt: request.createdAt,
-        who: this.d.sessionName(request.sessionId),
-      },
-    });
+    return {
+      id: request.id, sessionId: request.sessionId, directory: this.d.sessionDir(request.sessionId),
+      kind: 'agent', patterns: [text], always: request.canAlways ? [text] : [],
+      ...(request.detail ? { target: request.detail } : {}),
+      action: `wants to use ${request.title}`, askedAt: request.createdAt,
+      who: this.d.sessionName(request.sessionId),
+    };
   }
 
   /** An answer from the shared channel (a card, the notch, voice). */

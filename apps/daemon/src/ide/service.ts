@@ -1,0 +1,251 @@
+// apps/daemon/src/ide/service.ts
+//
+// Yuri IDE in the daemon: the store, the session host (PTYs + Claude chats), the user's opencode
+// service, and the approvals broker, behind one object the WebSocket contract calls. State changes are
+// broadcast as `ide_state` (debounced); live output goes through IdeStreams to subscribed windows only.
+
+import path from 'node:path';
+import type { ChatItem, IdeAdapterId, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeView } from '@yuri/shared-types';
+import type { IdeStore } from '@yuri/memory-engine';
+import type { ApprovalAnswer } from './agents/claude-chat';
+import type { IdeAdapterRegistry } from './agents/core';
+import type { IdeDaemonEvent, OpencodeIdeAdapter } from './agents/opencode';
+import { IdeApprovals, type IdeReply } from './approvals';
+import { ideChildEnv } from './env';
+import type { HostClient } from './host-client';
+import type { HostEvent } from './host/protocol';
+import { newApprovalId } from './host/chat-manager';
+
+export class IdeError extends Error {
+  constructor(readonly code: 'folder_missing' | 'adapter_unavailable' | 'not_found' | 'bad_request', message: string) { super(message); this.name = 'IdeError'; }
+}
+
+export interface IdeStreamsLike { push(sessionId: string, kind: 'pty' | 'chat', data: unknown): void }
+
+const COLORS = ['#dd8a6a', '#8fb996', '#7aa6d6', '#c9a0dc', '#e0c36a', '#6ac2c2', '#d68a9e', '#a3a3a3'];
+
+export class IdeService {
+  readonly approvals: IdeApprovals;
+  private readonly status = new Map<string, IdeSessionStatus>();
+  private stateTimer: NodeJS.Timeout | null = null;
+  streams: IdeStreamsLike = { push: () => {} };
+
+  constructor(private readonly d: {
+    store: IdeStore;
+    host: HostClient;
+    opencode: OpencodeIdeAdapter;
+    adapters: IdeAdapterRegistry;
+    broadcast(m: object): void;
+    exists(p: string): boolean;
+    pluginDir: string;
+    claudePath(): string;
+    eventsPath: string;
+    /** The opencode session ids the IDE owns, for the notch's watcher to skip. */
+    onOpencodeOwned?(ids: ReadonlySet<string>): void;
+  }) {
+    this.approvals = new IdeApprovals({
+      broadcast: (m) => d.broadcast(m),
+      answerHost: (id, a) => d.host.request<boolean>('chat.respond', { id, answer: a }).catch(() => false),
+      answerOpencode: (nativeId, reply) => d.opencode.replyPermission(nativeId, reply),
+      answerOpencodeForm: (nativeId, answer) => d.opencode.replyForm(nativeId, answer),
+      sessionName: (id) => this.session(id)?.name ?? 'Yuri IDE',
+      sessionDir: (id) => this.session(id)?.cwd ?? '',
+    });
+    this.syncOpencodeOwned();
+  }
+
+  state(): IdeState { return this.d.store.state(); }
+  statuses(): Record<string, IdeSessionStatus> { return Object.fromEntries(this.status); }
+
+  // ── projects & groups ──
+  addProject(p: string, name?: string): IdeProject {
+    const abs = path.resolve(p);
+    if (!this.d.exists(abs)) throw new IdeError('folder_missing', 'That folder no longer exists');
+    const existing = this.state().projects.find((x) => x.path === abs);
+    if (existing) return existing;
+    const project = this.d.store.addProject({
+      name: name?.trim() || path.basename(abs), path: abs, color: COLORS[this.state().projects.length % COLORS.length]!,
+      groupId: null, badge: null, parentProjectId: null, worktreeBranch: null, packageManager: null, worktreeSetup: null, worktreeCleanup: null,
+    });
+    this.changed();
+    return project;
+  }
+  updateProject(id: string, patch: Parameters<IdeStore['updateProject']>[1]): void { this.d.store.updateProject(id, patch); this.changed(); }
+  async removeProject(id: string): Promise<void> {
+    for (const s of this.state().sessions.filter((x) => x.projectId === id)) await this.stopSession(s.id).catch(() => {});
+    this.d.store.removeProject(id);
+    this.syncOpencodeOwned();
+    this.changed();
+  }
+  store(): IdeStore { return this.d.store; }
+
+  // ── sessions ──
+  session(id: string): IdeSession | undefined { return this.state().sessions.find((s) => s.id === id); }
+
+  async startSession(o: { projectId: string; adapterId: IdeAdapterId; view?: IdeView; name?: string }): Promise<IdeSession> {
+    const project = this.state().projects.find((p) => p.id === o.projectId);
+    if (!project) throw new IdeError('not_found', 'No such project');
+    if (!this.d.exists(project.path)) throw new IdeError('folder_missing', 'That folder no longer exists');
+    const adapter = this.d.adapters.get(o.adapterId);
+    if (!adapter) throw new IdeError('adapter_unavailable', `${o.adapterId} is not available yet`);
+    const view: IdeView = adapter.features.chat ? (o.view ?? this.d.store.settings().defaultView) : 'terminal';
+    const name = o.name?.trim() || `${adapter.displayName} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    let resumeId: string | null = null;
+    if (o.adapterId === 'opencode') {
+      if (!(await this.d.opencode.available())) throw new IdeError('adapter_unavailable', 'Start your opencode service (`opencode serve --service`) to use opencode here');
+      resumeId = (await this.d.opencode.create({ directory: project.path, title: name })).resumeId;
+    }
+    const s = this.d.store.addSession({ projectId: project.id, name, cwd: project.path, adapterId: o.adapterId, view, resumeId, extraArgs: null });
+    this.syncOpencodeOwned();
+    this.changed();
+    await this.open(s);
+    return s;
+  }
+
+  /** Starts the session's live side for its current view (a PTY or a chat connection). */
+  async open(s: IdeSession): Promise<void> {
+    if (!this.d.exists(s.cwd)) throw new IdeError('folder_missing', 'That folder no longer exists');
+    if (s.view === 'terminal') {
+      const adapter = this.d.adapters.get(s.adapterId);
+      if (!adapter) throw new IdeError('adapter_unavailable', `${s.adapterId} is not available`);
+      const spec = adapter.buildLaunchSpec({ sessionId: s.id, resumeId: s.resumeId, extraArgs: s.extraArgs });
+      await this.d.host.request('pty.start', { sessionId: s.id, file: spec.file, args: spec.args, cwd: s.cwd, env: ideChildEnv(process.env, spec.env) });
+    } else if (s.adapterId === 'claude') {
+      const defaults = this.d.store.settings().chatDefaults.claude ?? {};
+      await this.d.host.request('chat.open', {
+        sessionId: s.id, cwd: s.cwd, resumeId: s.resumeId, permissionMode: defaults.permissionMode ?? 'ask',
+        model: defaults.model ?? null, effort: defaults.effort ?? null, pluginDir: this.d.pluginDir, claudePath: this.d.claudePath(),
+        env: ideChildEnv(process.env, { YURI_IDE_SESSION_ID: s.id, YURI_IDE_EVENTS_PATH: this.d.eventsPath, YURI_IDE_NODE: process.execPath }),
+      });
+    }
+    // opencode chat lives on the user's service: nothing to start.
+    this.d.store.updateSession(s.id, { lastActiveAt: Date.now() });
+  }
+
+  async setView(id: string, view: IdeView): Promise<void> {
+    const s = this.session(id);
+    if (!s || s.view === view) return;
+    await this.stopLive(s);
+    this.d.store.updateSession(id, { view });
+    this.changed();
+    await this.open({ ...s, view });
+  }
+
+  async stopSession(id: string): Promise<void> {
+    const s = this.session(id);
+    if (s) await this.stopLive(s);
+  }
+
+  async removeSession(id: string): Promise<void> {
+    await this.stopSession(id).catch(() => {});
+    this.d.store.removeSession(id);
+    this.status.delete(id);
+    this.syncOpencodeOwned();
+    this.changed();
+  }
+
+  // ── chat ──
+  async send(id: string, text: string): Promise<void> {
+    const s = this.session(id);
+    if (!s || !text.trim()) return;
+    if (s.adapterId === 'opencode') await this.d.opencode.prompt(s.resumeId ?? '', text);
+    else await this.d.host.request('chat.send', { sessionId: id, text });
+    this.d.store.updateSession(id, { lastActiveAt: Date.now() });
+  }
+  async interrupt(id: string): Promise<void> {
+    const s = this.session(id);
+    if (!s) return;
+    if (s.adapterId === 'opencode') await this.d.opencode.interrupt(s.resumeId ?? '');
+    else await this.d.host.request('chat.interrupt', { sessionId: id });
+  }
+  async models(id: string): Promise<{ id: string; label: string }[]> {
+    const s = this.session(id);
+    if (!s) return [];
+    return s.adapterId === 'opencode' ? this.d.opencode.listModels() : this.d.host.request('chat.models', { sessionId: id });
+  }
+  setPermissionMode(id: string, value: IdePermissionMode): Promise<unknown> { return this.d.host.request('chat.setPermissionMode', { sessionId: id, value }); }
+  setModel(id: string, value: string | null): Promise<unknown> { return this.d.host.request('chat.setModel', { sessionId: id, value }); }
+  host(): HostClient { return this.d.host; }
+
+  /** What a newly subscribed window needs to draw the session: terminal replay or chat items. */
+  async initial(id: string): Promise<{ replay?: string; items?: ChatItem[]; queue?: { id: string; text: string }[] }> {
+    const s = this.session(id);
+    if (!s) return {};
+    if (s.view === 'terminal') {
+      const snap = await this.d.host.request<{ sessions: { id: string; replay?: string }[] }>('snapshot');
+      return { replay: snap.sessions.find((x) => x.id === id)?.replay ?? '' };
+    }
+    if (s.adapterId === 'opencode') return { items: await this.d.opencode.history(s.resumeId ?? '').catch(() => []) };
+    return this.d.host.request('chat.items', { sessionId: id });
+  }
+
+  // ── approvals ──
+  replyApproval(id: string, reply: IdeReply): Promise<void> { return this.approvals.reply(id, reply); }
+  respondApproval(id: string, answer: ApprovalAnswer): Promise<void> { return this.approvals.respond(id, answer); }
+
+  // ── events ──
+  onHostEvent(e: HostEvent): void {
+    switch (e.event) {
+      case 'pty_data': this.streams.push(e.sessionId, 'pty', e.data); break;
+      case 'chat': this.streams.push(e.sessionId, 'chat', e.items); break;
+      case 'chat_queue': this.d.broadcast({ type: 'ide_chat_queue', sessionId: e.sessionId, queue: e.queue }); break;
+      case 'status': this.setStatus(e.sessionId, e.status); break;
+      case 'approval': this.approvals.raise(e.request, { kind: 'host' }); break;
+      case 'approval_resolved': this.approvals.resolved(e.id, e.reply); break;
+      case 'resume_id':
+        if (this.session(e.sessionId)?.resumeId !== e.resumeId) { this.d.store.setResumeId(e.sessionId, e.resumeId); this.changed(); }
+        break;
+      case 'pty_exit': this.d.broadcast({ type: 'ide_session_exit', sessionId: e.sessionId, code: e.code }); this.setStatus(e.sessionId, null); break;
+    }
+  }
+
+  onOpencodeEvent(e: IdeDaemonEvent): void {
+    switch (e.event) {
+      case 'chat': this.streams.push(e.sessionId, 'chat', e.items); this.setStatus(e.sessionId, { working: true, awaitingInput: false, tool: null, lastEventAt: Date.now() }); break;
+      case 'opencode_turn_end': this.setStatus(e.sessionId, null); break;
+      case 'opencode_available': this.d.broadcast({ type: 'ide_opencode', available: e.available }); break;
+      case 'opencode_permission':
+        this.approvals.raise({ id: newApprovalId(), sessionId: e.sessionId, kind: 'tool', title: e.title, detail: e.detail, input: e.input, canAlways: true, createdAt: Date.now() }, { kind: 'opencode', nativeId: e.nativeId });
+        break;
+      case 'opencode_form':
+        this.approvals.raise({ id: newApprovalId(), sessionId: e.sessionId, kind: 'question', title: e.title, detail: '', questions: e.questions, canAlways: false, createdAt: Date.now() }, { kind: 'opencode', nativeId: e.nativeId, form: true });
+        break;
+    }
+  }
+
+  /** The host came back (or the daemon restarted): re-raise its pending approvals with the same ids. */
+  async onHostReconnect(): Promise<void> {
+    const snap = await this.d.host.request<{ approvals: Parameters<IdeApprovals['raise']>[0][]; status: Record<string, IdeSessionStatus> }>('snapshot').catch(() => null);
+    if (!snap) return;
+    for (const r of snap.approvals) this.approvals.raise(r, { kind: 'host' });
+    for (const [id, st] of Object.entries(snap.status)) this.setStatus(id, st);
+    this.changed();
+  }
+
+  /** Daemon shutdown: no state broadcast may fire after the store closes. */
+  dispose(): void { if (this.stateTimer) clearTimeout(this.stateTimer); this.stateTimer = null; }
+
+  /** Debounced full-state broadcast. */
+  changed(): void {
+    if (this.stateTimer) return;
+    this.stateTimer = setTimeout(() => { this.stateTimer = null; this.d.broadcast({ type: 'ide_state', state: this.state(), status: this.statuses() }); }, 250);
+    this.stateTimer.unref?.();
+  }
+
+  private setStatus(id: string, st: IdeSessionStatus | null): void {
+    if (st) this.status.set(id, st); else this.status.delete(id);
+    this.d.broadcast({ type: 'ide_status', sessionId: id, status: st });
+  }
+
+  private async stopLive(s: IdeSession): Promise<void> {
+    if (s.view === 'terminal') await this.d.host.request('pty.stop', { sessionId: s.id }).catch(() => {});
+    else if (s.adapterId === 'claude') await this.d.host.request('chat.close', { sessionId: s.id }).catch(() => {});
+    this.approvals.dropSession(s.id);
+  }
+
+  private syncOpencodeOwned(): void {
+    const map = new Map(this.state().sessions.filter((s) => s.adapterId === 'opencode' && s.resumeId).map((s) => [s.resumeId!, s.id]));
+    this.d.opencode.owns(map);
+    this.d.onOpencodeOwned?.(new Set(map.keys()));
+  }
+}

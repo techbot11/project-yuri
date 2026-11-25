@@ -71,6 +71,12 @@ module.exports = {
     {
       "from": "resources/daemon-deps/opencode-plugin",
       "to": "daemon/opencode-plugin"
+    },
+    // Yuri IDE's Claude hook plugin (loaded per session with --plugin-dir), beside daemon/dist:
+    // resolveIdePluginDir() in the daemon looks there first.
+    {
+      "from": "../daemon/resources/yuri-ide-events",
+      "to": "daemon/yuri-ide-events"
     }
   ]
 };
