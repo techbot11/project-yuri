@@ -74,7 +74,7 @@ describe('IdeStore', () => {
   });
 
   it('settings() defaults to {defaultView:"chat", chatDefaults:{}} with null active ids', () => {
-    expect(store.settings()).toEqual({ activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {} });
+    expect(store.settings()).toEqual({ activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {}, taskRoles: [], taskRolesDisabledByProject: {} });
     store.updateSettings({ activeProjectId: 'p1', chatDefaults: { claude: { permissionMode: 'plan' } } });
     expect(store.settings()).toMatchObject({ activeProjectId: 'p1', chatDefaults: { claude: { permissionMode: 'plan' } } });
   });
@@ -105,5 +105,72 @@ describe('IdeStore', () => {
     expect(store.state().terminals.map((x) => x.id)).toEqual([t.id]);
     store.removeProject(p.id);
     expect(store.state().terminals).toEqual([]);
+  });
+
+  it('stores a task with members and gates', () => {
+    const p = project('/p');
+    const lead = store.addSession({ projectId: p.id, name: 'Lead', cwd: '/p', adapterId: 'claude', view: 'terminal', resumeId: null, extraArgs: null, createdBy: 'agent' });
+    const t = store.addTask({ projectId: p.id, title: 'T', brief: 'do it', status: 'composing', approvalMode: 'gated', roleIds: ['builtin-orchestrator', 'builtin-builder'] });
+    expect(t.id).toMatch(/^k_/);
+    store.updateTask(t.id, { status: 'running', leadSessionId: lead.id });
+    const m = store.addTaskMember({ taskId: t.id, sessionId: lead.id, projectId: p.id, roleId: 'builtin-orchestrator', role: 'orchestrator', title: 'Lead',
+      charter: 'do it', reportsTo: null, writes: false, skillsRequired: ['tdd'], launch: { systemPrompt: 'x', permissionMode: 'auto', disallowedTools: ['Edit'] }, state: 'starting' });
+    const g = store.addTaskGate({ taskId: t.id, memberId: m.id, checkpoint: 'pre-commit', summary: 'ok?' });
+    const st = store.state();
+    expect(st.tasks[0]).toMatchObject({ id: t.id, status: 'running', leadSessionId: lead.id, roleIds: ['builtin-orchestrator', 'builtin-builder'], approvalMode: 'gated', summary: null, endedAt: null });
+    expect(st.taskMembers[0]).toMatchObject({ id: m.id, skillsRequired: ['tdd'], skillsSeen: [], launch: { systemPrompt: 'x', permissionMode: 'auto', disallowedTools: ['Edit'] }, reportsTo: null, writes: false, dismissedAt: null });
+    expect(st.taskGates[0]).toMatchObject({ id: g.id, decision: null, note: null, checkpoint: 'pre-commit' });
+    expect(store.memberForSession(lead.id)?.id).toBe(m.id);
+    expect(store.memberForSession('nope')).toBeNull();
+    store.updateTaskMember(m.id, { state: 'working' });
+    expect(store.state().taskMembers[0]!.state).toBe('working');
+  });
+
+  it('resolveTaskGate answers once', () => {
+    const p = project('/p');
+    const t = store.addTask({ projectId: p.id, title: 'T', brief: 'b', status: 'running', approvalMode: 'gated', roleIds: [] });
+    const g = store.addTaskGate({ taskId: t.id, memberId: 'm_x', checkpoint: 'c', summary: 's' });
+    expect(store.resolveTaskGate(g.id, 'approved', '  go  ')).toMatchObject({ decision: 'approved', note: 'go' });
+    expect(store.resolveTaskGate(g.id, 'rejected')).toBeNull();
+    expect(store.state().taskGates[0]!.decision).toBe('approved');
+  });
+
+  it('removeTask removes members and gates', () => {
+    const p = project('/p');
+    const t = store.addTask({ projectId: p.id, title: 'T', brief: 'b', status: 'running', approvalMode: 'autonomous', roleIds: [] });
+    const m = store.addTaskMember({ taskId: t.id, sessionId: 's', projectId: p.id, roleId: 'r', role: 'builder', title: 'b', charter: 'c',
+      reportsTo: null, writes: true, skillsRequired: [], launch: { systemPrompt: '', permissionMode: 'auto' }, state: 'idle' });
+    store.addTaskGate({ taskId: t.id, memberId: m.id, checkpoint: 'c', summary: 's' });
+    store.removeTask(t.id);
+    const st = store.state();
+    expect([st.tasks.length, st.taskMembers.length, st.taskGates.length]).toEqual([0, 0, 0]);
+  });
+
+  it('markMemberSkillSeen only for required skills, once', () => {
+    const p = project('/p');
+    const t = store.addTask({ projectId: p.id, title: 'T', brief: 'b', status: 'running', approvalMode: 'autonomous', roleIds: [] });
+    const m = store.addTaskMember({ taskId: t.id, sessionId: 's', projectId: p.id, roleId: 'r', role: 'builder', title: 'b', charter: 'c',
+      reportsTo: null, writes: true, skillsRequired: ['tdd'], launch: { systemPrompt: '', permissionMode: 'auto' }, state: 'idle' });
+    expect(store.markMemberSkillSeen(m.id, 'other')).toBe(false);
+    expect(store.markMemberSkillSeen(m.id, 'tdd')).toBe(true);
+    expect(store.markMemberSkillSeen(m.id, 'tdd')).toBe(false);
+    expect(store.state().taskMembers[0]!.skillsSeen).toEqual(['tdd']);
+  });
+
+  it('sessions keep parent and createdBy, and can move', () => {
+    const p = project('/p');
+    const q = project('/q');
+    const a = session(p.id);
+    expect(a).toMatchObject({ parentSessionId: null, createdBy: 'user' });
+    const b = store.addSession({ projectId: p.id, name: 'kid', cwd: '/p', adapterId: 'claude', view: 'terminal', resumeId: null, extraArgs: null, parentSessionId: a.id, createdBy: 'agent' });
+    store.moveSession(b.id, q.id, '/q');
+    expect(store.state().sessions.find((s) => s.id === b.id)).toMatchObject({ parentSessionId: a.id, createdBy: 'agent', projectId: q.id, cwd: '/q' });
+  });
+
+  it('settings round-trip taskRoles and taskRolesDisabledByProject', () => {
+    expect(store.settings()).toMatchObject({ taskRoles: [], taskRolesDisabledByProject: {} });
+    const role = { id: 'r1', name: 'x', label: 'X', description: '', systemPrompt: '', writes: false, requiredSkills: [], resources: [], enabled: true };
+    store.updateSettings({ taskRoles: [role], taskRolesDisabledByProject: { p1: ['r1'] } });
+    expect(store.settings()).toMatchObject({ taskRoles: [role], taskRolesDisabledByProject: { p1: ['r1'] } });
   });
 });

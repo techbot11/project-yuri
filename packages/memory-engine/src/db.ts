@@ -475,6 +475,28 @@ export function migrate(db: DB): void {
       command TEXT, script_name TEXT, created_at INTEGER NOT NULL
     );
   `);
+  // Yuri IDE team mode (Phase 4): tasks, their members (each an IDE session) and approval gates.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ide_tasks (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, brief TEXT NOT NULL, status TEXT NOT NULL,
+      approval_mode TEXT NOT NULL, role_ids TEXT NOT NULL, lead_session_id TEXT, summary TEXT,
+      created_at INTEGER NOT NULL, ended_at INTEGER, ended_reason TEXT
+    );
+    CREATE TABLE IF NOT EXISTS ide_task_members (
+      id TEXT PRIMARY KEY, task_id TEXT NOT NULL, session_id TEXT NOT NULL, project_id TEXT NOT NULL, role_id TEXT NOT NULL,
+      role TEXT NOT NULL, title TEXT NOT NULL, charter TEXT NOT NULL, reports_to TEXT, writes INTEGER NOT NULL,
+      skills_required TEXT NOT NULL, skills_seen TEXT NOT NULL, launch TEXT NOT NULL, hired_at INTEGER NOT NULL,
+      dismissed_at INTEGER, state TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ide_task_members_task ON ide_task_members(task_id);
+    CREATE INDEX IF NOT EXISTS ide_task_members_session ON ide_task_members(session_id);
+    CREATE TABLE IF NOT EXISTS ide_task_gates (
+      id TEXT PRIMARY KEY, task_id TEXT NOT NULL, member_id TEXT NOT NULL, checkpoint TEXT NOT NULL, summary TEXT NOT NULL,
+      at INTEGER NOT NULL, decision TEXT, decided_at INTEGER, note TEXT
+    );
+  `);
+  addColumnIfMissing(db, 'ide_sessions', 'parent_session_id', 'TEXT');
+  addColumnIfMissing(db, 'ide_sessions', 'created_by', "TEXT NOT NULL DEFAULT 'user'");
   addColumnIfMissing(db, 'vault_notes', 'file_mtime', 'REAL');
   addColumnIfMissing(db, 'vault_notes', 'file_size', 'INTEGER');
   // The day backfill needs the user's time zone, so it is a daemon-side migration, not here.

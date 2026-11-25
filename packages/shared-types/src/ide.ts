@@ -19,15 +19,23 @@ export interface IdeSession {
   adapterId: IdeAdapterId; view: IdeView; resumeId: string | null; extraArgs: string | null;
   pinned: boolean; nameSetByUser: boolean; order: number; createdAt: number;
   lastActiveAt: number | null; archivedAt: number | null;
+  /** The session that started this one through the agent control tools (or a task's lead); null for the user's. */
+  parentSessionId: string | null; createdBy: 'user' | 'agent';
 }
 
 export interface IdeSettings {
   activeProjectId: string | null; activeSessionId: string | null; activeGroupId: string | null;
   defaultView: IdeView;
   chatDefaults: Partial<Record<IdeAdapterId, { permissionMode?: IdePermissionMode; model?: string; effort?: string }>>;
+  /** The team role library as stored (the daemon seeds the built-ins); per-repo switches by root project id. */
+  taskRoles: IdeTaskRole[];
+  taskRolesDisabledByProject: Record<string, string[]>;
 }
 
-export interface IdeState { projects: IdeProject[]; groups: IdeGroup[]; sessions: IdeSession[]; terminals: IdeTerminal[]; settings: IdeSettings }
+export interface IdeState {
+  projects: IdeProject[]; groups: IdeGroup[]; sessions: IdeSession[]; terminals: IdeTerminal[]; settings: IdeSettings;
+  tasks: IdeTask[]; taskMembers: IdeTaskMember[]; taskGates: IdeTaskGate[];
+}
 
 export interface IdeSessionStatus { working: boolean; awaitingInput: boolean; tool: string | null; lastEventAt: number }
 
@@ -115,3 +123,29 @@ export interface IdeProjectScripts {
   packageManager?: 'npm' | 'pnpm' | 'yarn' | 'bun'; detectedPackageManager?: 'npm' | 'pnpm' | 'yarn' | 'bun';
   runtime?: { label: string; detail?: string; missing?: boolean };
 }
+
+// ── team mode (Phase 4) ──
+export type IdeTaskStatus = 'composing' | 'running' | 'awaiting-approval' | 'paused' | 'done' | 'failed' | 'cancelled';
+export type IdeApprovalMode = 'gated' | 'autonomous';
+export interface IdeTaskRole {
+  id: string; name: string; label: string; icon?: string; description: string; systemPrompt: string;
+  writes: boolean; requiredSkills: string[]; resources: string[]; builtIn?: boolean; enabled: boolean;
+}
+export interface IdeRoleLaunch { systemPrompt: string; permissionMode: 'auto'; disallowedTools?: string[]; readDirs?: string[]; displayName?: string }
+export type IdeMemberState = 'starting' | 'working' | 'idle' | 'blocked' | 'done' | 'failed' | 'dismissed';
+export interface IdeTask {
+  id: string; projectId: string; title: string; brief: string; status: IdeTaskStatus; approvalMode: IdeApprovalMode;
+  roleIds: string[]; leadSessionId: string | null; summary: string | null; createdAt: number; endedAt: number | null; endedReason: string | null;
+}
+export interface IdeTaskMember {
+  id: string; taskId: string; sessionId: string; projectId: string; roleId: string; role: string; title: string;
+  charter: string; reportsTo: string | null; writes: boolean; skillsRequired: string[]; skillsSeen: string[]; launch: IdeRoleLaunch;
+  hiredAt: number; dismissedAt: number | null; state: IdeMemberState;
+}
+export interface IdeTaskGate {
+  id: string; taskId: string; memberId: string; checkpoint: string; summary: string; at: number;
+  decision: 'approved' | 'rejected' | null; decidedAt: number | null; note: string | null;
+}
+export type IdeTaskMessageKind = 'brief' | 'hire' | 'note' | 'question' | 'answer' | 'handoff' | 'progress' | 'result' | 'blocked'
+  | 'dismiss' | 'gate-request' | 'gate-decision' | 'user';
+export interface IdeTaskMessage { id: string; taskId: string; kind: IdeTaskMessageKind; from?: string; to?: string; body: string; artifacts?: string[]; at: number }
