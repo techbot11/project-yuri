@@ -134,6 +134,18 @@ describe('TeamOrchestrator', () => {
     await expect(Promise.all([first, replayed])).resolves.toEqual([{ decision: 'approved' }, { decision: 'approved' }]);
   });
 
+  it('a gate call on a paused or ended task does not revive it', async () => {
+    const s = setup();
+    const { task, lead } = await started(s);
+    await s.orch.pause(task.id);
+    await expect(s.orch.requestGate({ taskId: task.id, memberId: lead.id, checkpoint: 'c', summary: 's' })).resolves.toMatchObject({ decision: 'rejected' });
+    expect(s.svc.store().getTask(task.id)!.status).toBe('paused');
+    await s.orch.cancel(task.id);
+    await expect(s.orch.requestGate({ taskId: task.id, memberId: lead.id, checkpoint: 'c', summary: 's' })).resolves.toMatchObject({ decision: 'rejected' });
+    expect(s.svc.store().getTask(task.id)!.status).toBe('cancelled');
+    expect(s.svc.store().gatesOfTask(task.id)).toEqual([]);
+  });
+
   it('gate times out as rejected', async () => {
     const s = setup({ gateTimeoutMs: 30 });
     const { task, lead } = await started(s);

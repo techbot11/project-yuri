@@ -24,6 +24,11 @@ const REPLAYABLE = new Set(['team_request_gate']);
 const DENIED = 'This session is not allowed to use the Yuri IDE tools.';
 const RESTARTING = 'Yuri is restarting. Try again in a moment.';
 const RESTARTED = 'Yuri restarted while that ran. Check list_sessions before trying again.';
+const TOO_MANY = 'Too many Yuri IDE calls at once from this session. Wait for the earlier ones to finish.';
+const TIMED_OUT = 'Yuri IDE took too long to answer that call.';
+/** Calls one agent connection may have in flight, and how long a non-gate call may run. */
+const MAX_IN_FLIGHT = 32;
+const CALL_TIMEOUT_MS = 10 * 60_000;
 
 export class ControlGrants {
   private readonly hashes = new Map<string, Buffer>();
@@ -54,6 +59,7 @@ export async function startControlServer(o: {
   forward(call: ControlCall): void;
   daemonConnected(): boolean;
   daemonWaitMs?: number;
+  callTimeoutMs?: number;
 }): Promise<{ close(): Promise<void>; reply(callId: string, r: ControlResult): void; onDaemonConnected(): void; onDaemonDisconnected(): void }> {
   const waitMs = o.daemonWaitMs ?? 10_000;
   const pending = new Map<string, Pending>();
@@ -72,10 +78,13 @@ export async function startControlServer(o: {
   const send = (p: Pending) => {
     if (p.timer) { clearTimeout(p.timer); p.timer = null; }
     p.sent = true;
+    // A gate waits on the user (the daemon times it out at 6 h); anything else that hangs is answered here.
+    if (!REPLAYABLE.has(p.call.tool)) p.timer = setTimeout(() => settle(p.call.callId, { ok: false, error: TIMED_OUT }), o.callTimeoutMs ?? CALL_TIMEOUT_MS);
     o.forward(p.call);
   };
   /** Holds a call until a daemon connects; gate calls wait as long as their agent does. */
   const queue = (p: Pending) => {
+    if (p.timer) { clearTimeout(p.timer); p.timer = null; }
     p.sent = false;
     if (!REPLAYABLE.has(p.call.tool)) p.timer = setTimeout(() => settle(p.call.callId, { ok: false, error: RESTARTING }), waitMs);
   };
@@ -84,6 +93,9 @@ export async function startControlServer(o: {
     const req = raw as { id?: unknown; tool?: unknown; args?: unknown; sessionId?: unknown; token?: unknown };
     if (!req || (typeof req.id !== 'string' && typeof req.id !== 'number')) return;
     if (typeof req.tool !== 'string' || !o.grants.check(req.sessionId, req.token)) { respond(sock, { id: req.id, ok: false, error: DENIED }); return; }
+    let inFlight = 0;
+    for (const x of pending.values()) if (x.socket === sock) inFlight++;
+    if (inFlight >= MAX_IN_FLIGHT) { respond(sock, { id: req.id, ok: false, error: TOO_MANY }); return; }
     const args = req.args && typeof req.args === 'object' && !Array.isArray(req.args) ? (req.args as Record<string, unknown>) : {};
     const call: ControlCall = { callId: randomBytes(8).toString('hex'), sessionId: req.sessionId as string, tool: req.tool, args };
     const p: Pending = { call, socket: sock, reqId: req.id, sent: false, timer: null };

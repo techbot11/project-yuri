@@ -37,12 +37,12 @@ async function agent(sock: string) {
   };
 }
 
-async function setup(o: { connected?: boolean; waitMs?: number } = {}) {
+async function setup(o: { connected?: boolean; waitMs?: number; callTimeoutMs?: number } = {}) {
   const sock = sockPath();
   const grants = new ControlGrants();
   const forwarded: ControlCall[] = [];
   let connected = o.connected ?? true;
-  const srv = await startControlServer({ sockPath: sock, grants, forward: (c) => forwarded.push(c), daemonConnected: () => connected, daemonWaitMs: o.waitMs ?? 10_000 });
+  const srv = await startControlServer({ sockPath: sock, grants, forward: (c) => forwarded.push(c), daemonConnected: () => connected, daemonWaitMs: o.waitMs ?? 10_000, ...(o.callTimeoutMs ? { callTimeoutMs: o.callTimeoutMs } : {}) });
   closers.push(() => srv.close());
   return { sock, grants, forwarded, srv, setConnected: (v: boolean) => { connected = v; } };
 }
@@ -146,4 +146,16 @@ describe('control server', () => {
     const { sock } = await setup();
     expect(fs.statSync(sock).mode & 0o777).toBe(0o600);
   });
+
+  it('caps calls in flight per connection and times out a hung call', async () => {
+    const { sock, grants, forwarded } = await setup({ callTimeoutMs: 60 });
+    grants.grant('s1', hash('tok1'));
+    const a = await agent(sock);
+    const calls = Array.from({ length: 33 }, () => a.call({ tool: 'list_sessions', args: {}, sessionId: 's1', token: 'tok1' }));
+    const results = await Promise.all(calls);
+    expect(forwarded).toHaveLength(32);
+    expect(results.filter((r) => r.error === 'Too many Yuri IDE calls at once from this session. Wait for the earlier ones to finish.')).toHaveLength(1);
+    expect(results.filter((r) => r.error === 'Yuri IDE took too long to answer that call.')).toHaveLength(32);
+  });
 });
+

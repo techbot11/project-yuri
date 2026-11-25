@@ -10,7 +10,7 @@ import type { ChatItem, IdeAdapterId, IdePermissionMode, IdeProject, IdeSession,
 import type { IdeStore } from '@yuri/memory-engine';
 import type { ApprovalAnswer } from './agents/claude-chat';
 import { resolveUnixShell, type IdeAdapterRegistry, type RoleArgs } from './agents/core';
-import { AUTO_ALLOWED_CONTROL_TOOLS, controlMcpServerForSdk, mintControlToken, writeRolePrompt, type ControlProxy } from './control/inject';
+import { AUTO_ALLOWED_CONTROL_TOOLS, controlEnv, controlMcpServerForSdk, mintControlToken, writeRolePrompt, type ControlProxy } from './control/inject';
 import type { IdeDaemonEvent, OpencodeIdeAdapter } from './agents/opencode';
 import { IdeApprovals, type IdeReply } from './approvals';
 import { ideChildEnv } from './env';
@@ -237,11 +237,11 @@ export class IdeService {
       await this.d.host.request('chat.open', {
         sessionId: s.id, cwd: s.cwd, resumeId: s.resumeId, permissionMode: defaults.permissionMode ?? 'ask',
         model: defaults.model ?? null, effort: defaults.effort ?? null, pluginDir: this.d.pluginDir, claudePath: this.d.claudePath(),
-        ...(token && this.d.control ? {
-          mcpServers: controlMcpServerForSdk(this.d.control.proxy, { sessionId: s.id, sock: this.d.control.sock, token: token.token }),
-          allowedTools: AUTO_ALLOWED_CONTROL_TOOLS,
-        } : {}),
-        env: ideChildEnv(process.env, { YURI_IDE_SESSION_ID: s.id, YURI_IDE_EVENTS_PATH: this.d.eventsPath, YURI_IDE_NODE: process.execPath }),
+        ...(token && this.d.control ? { mcpServers: controlMcpServerForSdk(this.d.control.proxy), allowedTools: AUTO_ALLOWED_CONTROL_TOOLS } : {}),
+        env: ideChildEnv(process.env, {
+          YURI_IDE_SESSION_ID: s.id, YURI_IDE_EVENTS_PATH: this.d.eventsPath, YURI_IDE_NODE: process.execPath,
+          ...(token && this.d.control ? controlEnv({ sock: this.d.control.sock, token: token.token }) : {}),
+        }),
       });
     }
     // opencode chat lives on the user's service: nothing to start.

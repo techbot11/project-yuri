@@ -6,7 +6,7 @@
 // anything else could be read as a flag. Variadic flags get ONE comma-joined value so they cannot swallow
 // the flags after them. The control bearer is only ever in env.
 
-import { AUTO_ALLOWED_CONTROL_TOOLS, controlMcpConfigArg, type ControlProxy } from '../control/inject';
+import { AUTO_ALLOWED_CONTROL_TOOLS, controlEnv, controlMcpConfigArg, type ControlProxy } from '../control/inject';
 import { loginShellLaunch, tokenizeArgs, type IdeAdapter, type RoleArgs } from './core';
 
 function roleFlags(r: RoleArgs): string[] {
@@ -39,7 +39,7 @@ export function claudeAdapter(deps: { pluginDir: string; eventsPath: string; nod
           YURI_IDE_NODE: deps.nodePath,
           ...(deps.packaged ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
           CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS: '5000',
-          ...(deps.control && controlToken ? { YURI_IDE_CONTROL_SOCK: deps.control.sock, YURI_IDE_CONTROL_TOKEN: controlToken } : {}),
+          ...(deps.control && controlToken ? controlEnv({ sock: deps.control.sock, token: controlToken }) : {}),
         },
       };
     },

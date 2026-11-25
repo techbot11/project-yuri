@@ -90,8 +90,9 @@ describe('IdeService', { timeout: 30_000 }, () => {
     expect(grant.args.sessionId).toBe(s.id);
     expect(grant.args.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     const open = requests.find((r) => r.op === 'chat.open')!.args;
-    const token = open.mcpServers['yuri-ide'].env.YURI_IDE_CONTROL_TOKEN;
+    const token = open.env.YURI_IDE_CONTROL_TOKEN;
     expect(createHash('sha256').update(token).digest('hex')).toBe(grant.args.tokenHash);
+    expect(JSON.stringify(open.mcpServers)).not.toContain(token);
     expect(open.allowedTools).toContain('mcp__yuri-ide__spawn_session');
     await svc.setView(s.id, 'terminal');
     expect(requests.some((r) => r.op === 'control.revoke' && r.args.sessionId === s.id)).toBe(true);

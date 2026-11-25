@@ -106,3 +106,41 @@ Code-complete. Workspace typecheck 23/23 and build 13/13 (before the review fixe
 tests, IDE daemon folder 155, full daemon suite 3142 passed / 25 skipped with 3 timeouts and memory-engine 210 + 1 timing
 failure, all at load average ~30 in files Phase 3 did not touch — each passed when re-run alone (73 + 8). Name gate clean.
 NOT done: the manual app walk (`docs/TESTING-yuri-ide.md` §8) and a packaged-app check.
+
+## Phase 4 tasks (team mode and agent control)
+
+Implementer: Claude directly. Plan: `docs/superpowers/plans/2026-11-25-yuri-ide-phase-4.md`.
+
+| Task | Rounds | Outcome | Commit | Notes |
+|---|---|---|---|---|
+| Plan | — | done | 62646f4 | Socket in the session host, tools + team engine in the daemon (the host has no store); the spec put the orchestrator in the host. |
+| 1 Store | 1 fix | done | 81d9d63 | `ide_tasks`, `ide_task_members`, `ide_task_gates`; `ide_sessions.parent_session_id`, `created_by`; roles in IDE settings. |
+| 2 Team core | — | done | 1e57342 | Roles, prompts, harness brief, task log: 11 tests. Harness lists repo + user skills (plugin skills wait for Phase 5). |
+| 3 Host control socket | 1 fix | done | dd98a2e | Grants, forwarding, gate replay, `pty.deliver`, hook events. Delivery never types into a permission/elicitation menu (the reference did). `deliver` name clashed with the PTY manager's private method → `deliverMessage`. |
+| 4 Proxy + injection | 1 fix | done | 70060f2 | `control.cjs`, `--mcp-config` with `${…}` placeholders, `--allowedTools` minus `create_terminal`/`write_terminal`, role flags (variadic lists as one comma value). |
+| 5 Control tools | — | done | 5dbb4cd | 15 tests. `spawn_session` extra args limited to `--model`/`--effort` (the reference passed any flag); `close_session` refuses a parent that contains the caller and team members. |
+| 6 Orchestrator + team tools | 1 fix | done | 78e74f2 | 16 tests; an open gate for the same member + checkpoint is reused, so a replayed call re-attaches. |
+| 7 opencode bridge | — | done | 9508670 | `connectClientMcp` per folder with IDE opencode sessions; caller from opencode's `sessionID`. |
+| 8 Contract + wiring | — | done | 348da43 | `team-contract.ts`; notch "needs you" for gates. |
+| 9 Renderer helpers | 1 fix | done | a962420 | Task messages live in `stores/ide.ts` (no separate store, as the plan said); sidebar nests agent-started sessions and hides team members. |
+| 10 Team UI | — | done | f7df9b4 | One `TaskPanel.tsx` (gate bar, graph, timeline, member terminal) and `NewTaskDialog.tsx` (New Task + role library) instead of seven files; panes swap by drag, no resizers. |
+| 11 Review fixes + docs | — | see below | (this commit) | |
+
+**Independent review (security reviewer subagent, daemon + host diff) and fixes:** (1) chat sessions put the real bearer in argv: the
+Agent SDK serialises `mcpServers` into `--mcp-config` → both views now use `${YURI_IDE_*}` placeholders, the token only in the child
+env (confirmed in the SDK bundle); (2) read-only roles could reach past their limits through `spawn_session`/`send_prompt`/terminals →
+refused and hidden for read-only members; (3) a gate call replayed after a restart could revive a cancelled task or un-pause one →
+refused on paused/ended tasks; (4) `--model -x` passed the extra-args check → values must start with a letter or digit; (5) no cap on
+calls in flight → 32 per connection, 10 min per non-gate call. Not changed, listed as known limits: (6) a grant outlives a session that
+died on its own; (7) `create_terminal`'s cwd check is lexical.
+
+**Live checks:** the built host + proxy on temp sockets with a fake daemon: a granted token lists and calls tools (caller = its
+session), a wrong token gets an empty list and a refusal, the socket is 0600. Real Claude Code (haiku, `-p`, `--strict-mcp-config`)
+with our `--mcp-config` expanded the `${YURI_IDE_*}` placeholders from its env, spawned the proxy, listed and called `list_sessions`
+through the host (answer `smoke-ok`); the token was not in its argv.
+
+## Phase 4 summary (2026-11-25)
+
+Code-complete. Workspace typecheck 23/23 and build 13/13; full daemon suite 3226 passed / 25 skipped (IDE folder 236), desktop-ui
+842, memory-engine 217 — all after the review fixes. Name gate clean. NOT done: the manual app walk (`docs/TESTING-yuri-ide.md` §9),
+a packaged-app check, a live opencode client-MCP run, and a live multi-member team run (cost: several Claude sessions).

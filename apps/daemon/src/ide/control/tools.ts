@@ -30,7 +30,7 @@ export function safeExtraArgs(raw: string | undefined): string | null {
   for (let i = 0; i < parts.length; i++) {
     let [flag, value] = parts[i]!.split('=', 2) as [string, string | undefined];
     if (value === undefined) value = parts[++i];
-    if ((flag !== '--model' && flag !== '--effort') || !value || !/^[A-Za-z0-9._:[\]-]{1,80}$/.test(value)) {
+    if ((flag !== '--model' && flag !== '--effort') || !value || !/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/.test(value)) {
       fail('Only --model and --effort may be passed to a new session.');
     }
     out.push(flag, value!);

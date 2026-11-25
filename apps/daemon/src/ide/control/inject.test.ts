@@ -98,7 +98,10 @@ describe('injection', () => {
       command: '/n', args: ['/p/control.cjs'],
       env: { YURI_IDE_CONTROL_TOKEN: '${YURI_IDE_CONTROL_TOKEN}', YURI_IDE_SESSION_ID: '${YURI_IDE_SESSION_ID}', ELECTRON_RUN_AS_NODE: '1' },
     });
-    expect(controlMcpServerForSdk(proxyPaths, { sessionId: 's', sock: '/sock', token })).toMatchObject({ 'yuri-ide': { env: { YURI_IDE_CONTROL_TOKEN: token } } });
+    // The SDK serialises mcpServers into the CLI's argv: placeholders there too, the token only in env.
+    const sdk = controlMcpServerForSdk(proxyPaths)
+    expect(JSON.stringify(sdk)).not.toContain(token);
+    expect(sdk).toMatchObject({ 'yuri-ide': { env: { YURI_IDE_CONTROL_TOKEN: '${YURI_IDE_CONTROL_TOKEN}' } } });
   });
 
   it('create_terminal and write_terminal are not auto-allowed', () => {

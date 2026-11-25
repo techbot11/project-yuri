@@ -176,4 +176,15 @@ describe('agent control tools', () => {
   it('plain text drops escapes and overdrawn lines', () => {
     expect(toPlainText('\x1b[32mok\x1b[0m\n50%\r100%\n\x1b]0;title\x07done')).toBe('ok\n100%\ndone');
   });
+
+  it('read-only team members cannot reach past their role', async () => {
+    const { ctl, caller, svc } = setup();
+    const t = svc.store().addTask({ projectId: caller.projectId, title: 'T', brief: 'b', status: 'running', approvalMode: 'autonomous', roleIds: [] });
+    svc.store().addTaskMember({ taskId: t.id, sessionId: caller.id, projectId: caller.projectId, roleId: 'r', role: 'reviewer', title: 'r', charter: 'c', reportsTo: null, writes: false, skillsRequired: [], launch: { systemPrompt: '', permissionMode: 'auto' }, state: 'working' });
+    await expect(ctl.run(caller.id, 'spawn_session', {})).rejects.toThrow(/read-only/);
+    await expect(ctl.run(caller.id, 'create_terminal', {})).rejects.toThrow(/read-only/);
+    const names = ctl.list(caller.id).map((x) => x.name);
+    expect(names).not.toContain('send_prompt');
+    expect(names).toContain('list_sessions');
+  });
 });

@@ -27,31 +27,36 @@ export const AUTO_ALLOWED_CONTROL_TOOLS: string[] = CONTROL_TOOL_NAMES.filter((n
 
 export interface ControlProxy { nodePath: string; scriptPath: string; packaged: boolean }
 
-/** The `--mcp-config` JSON for the terminal view: literal paths, placeholders for the session's own values. */
-export function controlMcpConfigArg(o: ControlProxy): string {
-  return JSON.stringify({
-    mcpServers: {
-      [CONTROL_SERVER]: {
-        type: 'stdio', command: o.nodePath, args: [o.scriptPath],
-        env: {
-          YURI_IDE_SESSION_ID: '${YURI_IDE_SESSION_ID}',
-          YURI_IDE_CONTROL_SOCK: '${YURI_IDE_CONTROL_SOCK}',
-          YURI_IDE_CONTROL_TOKEN: '${YURI_IDE_CONTROL_TOKEN}',
-          ...(o.packaged ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-        },
-      },
-    },
-  });
-}
-
-/** The same server for the Agent SDK, with real values (an in-memory object, never written anywhere). */
-export function controlMcpServerForSdk(o: ControlProxy, v: { sessionId: string; sock: string; token: string }): Record<string, unknown> {
+/**
+ * The `yuri-ide` server entry: literal paths, `${…}` placeholders for the session's own values, which Claude
+ * expands from its env (verified live). Placeholders in BOTH views: the Agent SDK serialises `mcpServers` into
+ * the CLI's `--mcp-config` argv, where any same-user `ps` could read a real token.
+ */
+function controlServerEntry(o: ControlProxy): Record<string, unknown> {
   return {
-    [CONTROL_SERVER]: {
-      type: 'stdio', command: o.nodePath, args: [o.scriptPath],
-      env: { YURI_IDE_SESSION_ID: v.sessionId, YURI_IDE_CONTROL_SOCK: v.sock, YURI_IDE_CONTROL_TOKEN: v.token, ...(o.packaged ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+    type: 'stdio', command: o.nodePath, args: [o.scriptPath],
+    env: {
+      YURI_IDE_SESSION_ID: '${YURI_IDE_SESSION_ID}',
+      YURI_IDE_CONTROL_SOCK: '${YURI_IDE_CONTROL_SOCK}',
+      YURI_IDE_CONTROL_TOKEN: '${YURI_IDE_CONTROL_TOKEN}',
+      ...(o.packaged ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
     },
   };
+}
+
+/** The `--mcp-config` JSON for the terminal view. */
+export function controlMcpConfigArg(o: ControlProxy): string {
+  return JSON.stringify({ mcpServers: { [CONTROL_SERVER]: controlServerEntry(o) } });
+}
+
+/** The same server for the Agent SDK's `mcpServers` (the values come from the chat's env, see controlEnv). */
+export function controlMcpServerForSdk(o: ControlProxy): Record<string, unknown> {
+  return { [CONTROL_SERVER]: controlServerEntry(o) };
+}
+
+/** The env a session needs for its control server (only ever in the child's env). */
+export function controlEnv(v: { sock: string; token: string }): Record<string, string> {
+  return { YURI_IDE_CONTROL_SOCK: v.sock, YURI_IDE_CONTROL_TOKEN: v.token };
 }
 
 export function mintControlToken(): { token: string; hash: string } {

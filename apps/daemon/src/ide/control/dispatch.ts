@@ -10,6 +10,13 @@ import { ControlError, resolveScope, type Scope } from './scope';
 import { buildTerminalTools } from './terminal-tools';
 import { buildSessionTools } from './tools';
 
+/**
+ * A read-only team role (reviewer, tester, …) must not reach past its role through other sessions: starting or
+ * prompting a session without its limits, moving work, or running shell lines. It coordinates with team tools.
+ */
+const NOT_FOR_READ_ONLY_MEMBERS = new Set(['spawn_session', 'send_prompt', 'interrupt_session', 'close_session', 'move_session',
+  'create_worktree', 'remove_worktree', 'create_terminal', 'write_terminal', 'interrupt_terminal', 'close_terminal']);
+
 export interface ToolCtx { scope: Scope; svc: IdeService; agentTerminals: Set<string> }
 export interface ControlTool {
   name: (typeof CONTROL_TOOL_NAMES)[number];
@@ -37,14 +44,22 @@ export class ControlDispatcher {
   /** What `tools/list` shows this caller (team tools only to team members; none to strangers). */
   list(callerSessionId: string, o: { team?: boolean } = {}): { name: string; description: string; inputSchema: Record<string, unknown> }[] {
     if (!this.svc.session(callerSessionId)) return [];
-    const member = o.team !== false && !!this.svc.store().memberForSession(callerSessionId);
-    return this.tools.filter((t) => member || !t.name.startsWith('team_')).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+    const m = this.svc.store().memberForSession(callerSessionId);
+    const member = o.team !== false && !!m && m.state !== 'dismissed';
+    const readOnly = !!m && m.state !== 'dismissed' && !m.writes;
+    return this.tools
+      .filter((t) => (member || !t.name.startsWith('team_')) && !(readOnly && NOT_FOR_READ_ONLY_MEMBERS.has(t.name)))
+      .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
   }
 
   async run(callerSessionId: string, tool: string, args: Record<string, unknown>, o: { team?: boolean } = {}): Promise<unknown> {
     const t = this.byName.get(tool);
     if (!t || (o.team === false && t.name.startsWith('team_'))) throw new ControlError(`Unknown tool "${tool}".`);
     const scope = resolveScope(this.svc.state(), callerSessionId);
+    const m = this.svc.store().memberForSession(callerSessionId);
+    if (m && m.state !== 'dismissed' && !m.writes && NOT_FOR_READ_ONLY_MEMBERS.has(t.name)) {
+      throw new ControlError(`Your role (${m.role}) is read-only, so it cannot use ${t.name}. Ask your lead, or hire a teammate with team_hire.`);
+    }
     try {
       return await t.run(args && typeof args === 'object' ? args : {}, { scope, svc: this.svc, agentTerminals: this.agentTerminals });
     } catch (err) {

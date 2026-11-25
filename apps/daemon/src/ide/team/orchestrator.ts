@@ -173,6 +173,10 @@ export class TeamOrchestrator {
     const task = this.task(i.taskId);
     const member = this.members(task.id).find((m) => m.id === i.memberId);
     const checkpoint = i.checkpoint.trim().slice(0, 80) || 'checkpoint';
+    // A call replayed after a restart, or one racing a pause/cancel, must not revive or un-pause the task.
+    if (ENDED.has(task.status) || task.status === 'paused') {
+      return Promise.resolve({ decision: 'rejected', note: task.status === 'paused' ? 'The task is paused. Stop and wait for the user to resume it.' : 'The task is no longer running. Stop now.' });
+    }
     if (task.approvalMode !== 'gated') {
       this.route({ taskId: task.id, kind: 'gate-decision', from: member, body: `${checkpoint}: approved automatically (autonomous task).`, deliver: false });
       return Promise.resolve({ decision: 'approved', note: 'autonomous task' });

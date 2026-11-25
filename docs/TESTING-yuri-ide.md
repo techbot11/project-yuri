@@ -129,7 +129,43 @@ Claude Code installed (for the AI commit message). Nothing below runs git or gh 
     Go launch configs + Makefile + go tasks; Maven/Gradle with wrapper and the JDK the project asks for, "not installed" when
     missing) plus Install / Clean; Enter runs it in a new terminal; when it exits, "Run again" re-runs it in place.
 
-## Known limits after Phase 3
+## 9. Team mode and agent control (Phase 4)
+
+Prerequisites: Claude Code installed and signed in (team members are Claude Code terminal sessions). A project that is a git repo
+(a throwaway one is best: members edit files). For the opencode part, your own opencode service running (`opencode serve --service`).
+
+1. **Agent control in a session.** Start a Claude Code session (either view) and ask it to "list the sessions in this project".
+   It uses `mcp__yuri-ide__list_sessions` without asking. Ask it to "start a sub-session that reads the README": it calls
+   `spawn_session`; the new session appears nested under it in the sidebar. Ask it to open a terminal running `ls`: Claude asks
+   permission first (create_terminal is never auto-allowed), then a terminal appears and `read_terminal_output` reads it.
+   `ps -Eww | grep YURI_IDE_CONTROL_TOKEN` shows the token only in environments, never in a command line.
+2. **Scope.** Add a second, unrelated project. From a session in the first, ask it to list sessions of the second project's id: it
+   is refused ("No project … in this tree"). Ask it to start a session with `--dangerously-skip-permissions`: refused (only
+   `--model`/`--effort`).
+3. **opencode.** Start an opencode chat session; ask it to list the sessions here: the `yuri-ide_list_sessions` tool answers. A
+   session you start yourself in the same folder with `opencode` outside Yuri sees the tools too but gets "These tools only work in
+   Yuri IDE sessions."
+4. **New Task.** Title bar → New Task… (or a project's ⋯ → New Task…). Write a brief, keep **Gated**, untick everything but Builder
+   and Reviewer, tick "Remember this selection". Start task: a task tab opens; the sidebar lists the task under the project with a
+   member count and a status dot. "Change" opens the role library.
+5. **Task tab.** Team graph: a dashed task card, the Lead under it, hires under whoever hired them; each card shows role, read-only
+   tag, live status ("Running Bash", "Needs you", "Waiting on 1 teammate"). Coordination lists brief, hires, messages, reports with
+   m:ss times; clicking a name selects that member. Agent session shows the selected member's terminal; the box under it sends
+   that member a note (it is typed in once its turn ends). Drag a pane header onto another to swap them (remembered).
+6. **Gate.** When a member calls `team_request_gate`, an amber bar appears: "<member> is asking to proceed", checkpoint chip,
+   summary, note box, Reject / Approve. The lead's notch row shows "needs you". Reject with a note: the member gets the decision
+   and the note. Restart the daemon while a gate is open (touch a daemon file in dev): the bar comes back and answering it still
+   reaches the waiting member (review focus 3).
+7. **Read-only roles.** A reviewer asked to "spawn a session to fix it" is refused ("Your role (reviewer) is read-only…").
+8. **Pause / resume / cancel / delete.** ⋯ → Pause task interrupts every member; resume tells the lead to pick up. Cancel releases
+   the members (their sessions close) and keeps the lead. Delete removes the task and its member sessions; the log stays in
+   `~/.yuri/ide/tasks/<id>.jsonl` (0600).
+9. **Finish.** The lead's `team_finish` is refused while only one role took part or a member owes a required skill; once accepted
+   the task reads Completed and the Task details dialog shows the summary.
+10. **Role library.** Edit the reviewer's prompt, switch the tester off, add a custom role "docs" that writes; New Task lists it.
+    "Restore shipped" puts a built-in back. Built-ins cannot be deleted.
+
+## Known limits after Phase 4
 
 - The AI commit message always uses Claude Code (haiku), even in a project whose sessions use opencode: opencode has no one-shot
   run that stays out of the user's session list.
@@ -138,5 +174,21 @@ Claude Code installed (for the AI commit message). Nothing below runs git or gh 
 - "Files changed" is a unified diff (no side-by-side); a line comment can only go on a line that is in the patch.
 - Worktrees made outside Yuri are picked up at daemon start and on "Sync worktrees", not by a file watcher.
 - The typed `commit_made` event (spec §5.8 events bus) is not emitted yet; the bus itself is not built.
-- Team mode and the agent control server come in Phase 4; voice approval of `ide-` cards in Phase 5.
-- The manual walk above (and Phases 1–2's) has not been run in the app; only the automated checks and a live, read-only `gh` smoke (see the build log).
+- Voice approval of `ide-` cards comes in Phase 5.
+- Team members are Claude Code terminal sessions only (as in the reference); opencode sessions get the control tools but not the team
+  tools. opencode's client MCP is per folder, so the user's OWN opencode sessions in a folder that has an IDE opencode session also
+  list the `yuri-ide_*` tools (every call from them is refused).
+- The control bearer lives in the session's environment, so any process of the same user can read it (`ps -E`) and act as that
+  session within its project tree. Same trust boundary as the user's own agents; the socket itself is 0600.
+- A grant is revoked when Yuri stops a session; a session whose process dies on its own keeps its (now unused) grant in the host
+  until the session is started again or the host restarts.
+- `create_terminal`'s `cwd` is checked lexically, so a symlink inside the project can point a terminal elsewhere (it is never
+  auto-allowed, and a shell can `cd` anyway).
+- The task tab's panes swap by drag but do not resize; the reference's resizable row/column is not built.
+- `move_session` carries Claude Code conversations only (it copies the transcript to the new folder's slug); opencode sessions
+  cannot be moved.
+- The harness brief lists the repo's and the user's own skills; plugin skills come with Phase 5's installed-items view.
+- The live checks were: the host + proxy socket path end to end (granted token works, a wrong token gets no tools) and real Claude
+  Code (haiku) expanding the `--mcp-config` placeholders and calling a tool through the proxy. The team flow itself, the opencode
+  client MCP and the task UI have unit tests only.
+- The manual walk above (and Phases 1–3's) has not been run in the app; only the automated checks and a live, read-only `gh` smoke (see the build log).
