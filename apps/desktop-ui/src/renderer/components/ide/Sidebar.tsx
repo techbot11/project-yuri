@@ -3,7 +3,8 @@ import { useIdeStore } from '../../stores/ide'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import FilesView from './FilesView'
 import { ideRequest } from '../../lib/ide-messages'
-import { ideNative, sidebarModel, type Ring } from '../../lib/ide-sidebar'
+import { ideNative, sidebarModel, type Ring, type SidebarTask } from '../../lib/ide-sidebar'
+import { TASK_STATUS_COPY, taskEnded } from '../../lib/ide-team'
 import { liveSessionsIn, worktreeName } from '../../lib/ide-git'
 import { CreateWorktreeDialog, ProjectScriptsDialog, createWorktree, deleteWorktree, type WorktreeCreated } from './WorktreeDialogs'
 import type { IdeAdapterId, IdeProject, IdeSession, IdeTerminal, IdeView } from '../../lib/ide-types'
@@ -85,7 +86,7 @@ export default function Sidebar() {
       {groups.map((g) => (
         <section key={g.group?.id ?? 'ungrouped'} className="ide-group">
           {g.group && <div className="ide-group-name" data-gradient={g.group.gradient}>{g.group.name}</div>}
-          {g.projects.map(({ project, sessions, worktrees }) => (
+          {g.projects.map(({ project, sessions, tasks, worktrees }) => (
             <div key={project.id} className="ide-project">
               <div className="ide-project-row" onContextMenu={(e) => openMenu(e, project)}>
                 <span className="ide-project-dot" style={{ background: project.color }} />
@@ -93,9 +94,10 @@ export default function Sidebar() {
                 <button type="button" className="ide-icon-btn" onClick={(e) => openMenu(e, project)} title="Project actions" aria-label={`Actions for ${project.name}`}>⋯</button>
                 <button type="button" className="ide-icon-btn" onClick={() => setNewFor(project)} title="New session" aria-label={`New session in ${project.name}`}>+</button>
               </div>
-              {sessions.map(({ session, ring }) => (
-                <SessionRow key={session.id} session={session} ring={ring} active={session.id === activeId} onOpen={() => setActive(session.id)} />
+              {sessions.map(({ session, ring, depth }) => (
+                <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} />
               ))}
+              <TaskRows tasks={tasks} onError={setError} />
               {worktrees.map((w) => (
                 <div key={w.project.id} className="ide-worktree">
                   <div className="ide-project-row ide-worktree-row" onContextMenu={(e) => openMenu(e, w.project)}>
@@ -104,9 +106,10 @@ export default function Sidebar() {
                     <button type="button" className="ide-icon-btn" onClick={(e) => openMenu(e, w.project)} title="Worktree actions" aria-label={`Actions for ${w.project.name}`}>⋯</button>
                     <button type="button" className="ide-icon-btn" onClick={() => setNewFor(w.project)} title="New session in this worktree" aria-label={`New session in ${w.project.name}`}>+</button>
                   </div>
-                  {w.sessions.map(({ session, ring }) => (
-                    <SessionRow key={session.id} session={session} ring={ring} active={session.id === activeId} onOpen={() => setActive(session.id)} />
+                  {w.sessions.map(({ session, ring, depth }) => (
+                    <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} />
                   ))}
+                  <TaskRows tasks={w.tasks} onError={setError} />
                 </div>
               ))}
             </div>
@@ -118,6 +121,7 @@ export default function Sidebar() {
           <div className="ide-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
             <button type="button" role="menuitem" onClick={menuPick(() => setNewFor(menu.project))}>New session…</button>
             <button type="button" role="menuitem" onClick={menuPick(() => void newTerminal(menu.project))}>New terminal</button>
+            <button type="button" role="menuitem" onClick={menuPick(() => useIdeStore.getState().setNewTaskFor(menu.project.id))}>New Task…</button>
             <hr />
             {menu.project.parentProjectId
               ? <button type="button" role="menuitem" data-danger="" onClick={menuPick(() => void removeWorktree(menu.project))}>Delete worktree…</button>
@@ -136,13 +140,53 @@ export default function Sidebar() {
   )
 }
 
-function SessionRow({ session, ring, active, onOpen }: { session: IdeSession; ring: Ring; active: boolean; onOpen(): void }) {
+function SessionRow({ session, ring, depth, active, onOpen }: { session: IdeSession; ring: Ring; depth: number; active: boolean; onOpen(): void }) {
   return (
-    <button type="button" className="ide-session" data-active={active ? '' : undefined} onClick={onOpen} title={`${AGENT_LABEL[session.adapterId]} · ${session.view}`}>
+    <button type="button" className="ide-session" data-active={active ? '' : undefined} onClick={onOpen} style={depth ? { paddingLeft: 12 + depth * 14 } : undefined}
+      title={`${AGENT_LABEL[session.adapterId]} · ${session.view}${session.createdBy === 'agent' ? ' · started by an agent' : ''}`}>
       <span className="ide-ring" data-ring={ring} aria-label={ring} />
       <span className="ide-session-name">{session.pinned ? '★ ' : ''}{session.name}</span>
       <span className="ide-session-agent">{AGENT_LABEL[session.adapterId]}</span>
     </button>
+  )
+}
+
+/** A project's team tasks: click opens the task tab; right-click offers pause, resume, cancel and delete. */
+function TaskRows({ tasks, onError }: { tasks: SidebarTask[]; onError(e: string): void }) {
+  const [menu, setMenu] = useState<{ x: number; y: number; t: SidebarTask } | null>(null)
+  if (!tasks.length) return null
+  const run = (type: string, taskId: string) => void ideRequest(type, { taskId }).catch((e) => onError((e as Error).message))
+  const ask = (msg: string, fn: () => void) => () => { setMenu(null); if (window.confirm(msg)) fn() }
+  return (
+    <>
+      {tasks.map((row) => {
+        const { task, count, waiting } = row
+        const ended = taskEnded(task)
+        return (
+          <button key={task.id} type="button" className="ide-task-row" data-waiting={waiting ? '' : undefined} data-ended={ended ? '' : undefined}
+            onClick={() => useIdeWorkspace.getState().open({ kind: 'task', taskId: task.id })}
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, t: row }) }}
+            title={waiting ? `${task.title} — waiting on your approval` : `${task.title} — ${TASK_STATUS_COPY[task.status].label}`}>
+            <span className="ide-task-row-mark" aria-hidden>⧉</span>
+            <span className="ide-session-name">{task.title}</span>
+            {!ended && <span className="ide-task-row-count">{count}</span>}
+            <span className="ide-task-row-dot" data-status={task.status} />
+          </button>
+        )
+      })}
+      {menu && (
+        <div className="ide-dialog-backdrop ide-menu-backdrop" onMouseDown={() => setMenu(null)}>
+          <div className="ide-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" role="menuitem" onClick={() => { setMenu(null); useIdeWorkspace.getState().open({ kind: 'task', taskId: menu.t.task.id }) }}>Open task</button>
+            {menu.t.task.status === 'running' && <button type="button" role="menuitem" onClick={ask(`Pause “${menu.t.task.title}”?\n\nEvery member is interrupted where it stands. Their sessions stay open and you can resume whenever.`, () => run('ide_tasks_pause', menu.t.task.id))}>Pause task</button>}
+            {menu.t.task.status === 'paused' && <button type="button" role="menuitem" onClick={() => { setMenu(null); run('ide_tasks_resume', menu.t.task.id) }}>Resume task</button>}
+            <hr />
+            {!taskEnded(menu.t.task) && <button type="button" role="menuitem" data-danger="" onClick={ask(`Cancel “${menu.t.task.title}”?\n\nEvery member is released and their sessions are closed. Work already written to disk is kept.`, () => run('ide_tasks_cancel', menu.t.task.id))}>Cancel task</button>}
+            <button type="button" role="menuitem" data-danger="" onClick={ask(`Delete “${menu.t.task.title}”?\n\n${taskEnded(menu.t.task) ? 'Removes the task and its team. The coordination log is kept on disk.' : 'This task is still running. It will be cancelled first, then removed.'}`, () => run('ide_tasks_delete', menu.t.task.id))}>Delete task</button>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

@@ -13,6 +13,7 @@ import DiffPanel from './DiffPanel'
 import PanelTab from './PanelTab'
 import { TerminalTabPanel } from './TerminalPanel'
 import PullRequestPanel from './PullRequestPanel'
+import TaskPanel from './team/TaskPanel'
 
 const LAYOUT_KEY = 'yuri_ide_layout'
 
@@ -24,6 +25,7 @@ const components = {
     <DiffPanel projectId={params.projectId} path={params.path} staged={params.staged} commit={params.commit} oldPath={params.oldPath} />,
   terminal: ({ params }: IDockviewPanelProps<{ terminalId: string }>) => <TerminalTabPanel terminalId={params.terminalId} />,
   pr: ({ params }: IDockviewPanelProps<{ projectId: string; number: number }>) => <PullRequestPanel projectId={params.projectId} number={params.number} />,
+  task: ({ params }: IDockviewPanelProps<{ taskId: string }>) => <TaskPanel taskId={params.taskId} />,
 } as Record<string, React.FunctionComponent<IDockviewPanelProps>>
 
 /** The project a file path belongs to (the deepest registered folder containing it). */
@@ -88,16 +90,19 @@ export default function Workspace() {
 
   // A session that was removed or archived, or a terminal that was closed, loses its tab.
   const terminals = useIdeStore((s) => s.state?.terminals)
+  const tasks = useIdeStore((s) => s.state?.tasks)
   useEffect(() => {
     const dv = api.current
     if (!dv || !sessions || !terminals) return
     const live = new Set(sessions.filter((s) => !s.archivedAt).map((s) => s.id))
     const terms = new Set(terminals.map((t) => t.id))
+    const taskIds = new Set((tasks ?? []).map((t) => t.id))
     for (const p of [...dv.panels]) {
       const ref = parsePanelId(p.id)
-      if ((ref?.kind === 'session' && !live.has(ref.sessionId)) || (ref?.kind === 'terminal' && !terms.has(ref.terminalId))) p.api.close()
+      if ((ref?.kind === 'session' && !live.has(ref.sessionId)) || (ref?.kind === 'terminal' && !terms.has(ref.terminalId))
+        || (ref?.kind === 'task' && !taskIds.has(ref.taskId))) p.api.close()
     }
-  }, [sessions, terminals])
+  }, [sessions, terminals, tasks])
 
   return (
     <DockviewReact

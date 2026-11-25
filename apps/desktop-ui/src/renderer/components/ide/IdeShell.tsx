@@ -12,6 +12,7 @@ import GitPanel from './GitPanel'
 import { RunScriptPalette, TerminalDock } from './TerminalPanel'
 import { useFocusProjectId } from './FilesView'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
+import { NewTaskDialog } from './team/NewTaskDialog'
 
 interface IdeShellProps {
   displayState: DisplayState
@@ -38,6 +39,8 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
   const [scripts, setScripts] = useState(false)
   const dock = useIdeWorkspace((s) => s.terminalDock)
   const setDock = useIdeWorkspace((s) => s.setTerminalDock)
+  const newTaskFor = useIdeStore((s) => s.newTaskFor)
+  const setNewTaskFor = useIdeStore((s) => s.setNewTaskFor)
 
   // ⌘P quick open, ⌘⇧F search in files (the reference's keys); ⌃` toggles the terminal panel.
   useEffect(() => {
@@ -56,6 +59,7 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
     <div className="ide">
       <header className="ide-titlebar">
         <span className="ide-title">Yuri IDE{session ? <span className="ide-title-session"> · {session.name}</span> : null}</span>
+        <button type="button" className="ide-back" onClick={() => focusProjectId && setNewTaskFor(focusProjectId)} disabled={!focusProjectId} title="Start a team of agents on one piece of work">New Task…</button>
         <button type="button" className="ide-back" onClick={() => setScripts(true)} title="Run a project script in a terminal">Run Script…</button>
         <button type="button" className="ide-back" onClick={() => setMode('yuri')} title="Back to Yuri (⌘⇧Y)">Yuri</button>
       </header>
@@ -74,6 +78,7 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
       </footer>
       {quickOpen && <QuickOpen projectId={quickOpen} onClose={() => setQuickOpen(null)} />}
       {scripts && <RunScriptPalette projectId={focusProjectId} onClose={() => setScripts(false)} />}
+      {newTaskFor && <NewTaskDialog projectId={newTaskFor} onClose={() => setNewTaskFor(null)} />}
       <IdeAvatar displayState={displayState} working={workingCount > 0} needsYou={needs > 0} onToggleConnection={onToggleConnection} onSendText={onSendText} />
     </div>
   )

@@ -187,3 +187,19 @@
 .ide-palette-list button { display: flex; align-items: baseline; gap: 10px; font: inherit; font-size: 13px; text-align: left; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; min-width: 0; }
 .ide-palette-list button[data-active] { background: var(--panel2); }
 .ide-palette-name { flex: none; }
+
+/* Team tasks in the sidebar (the task tab's own styles are in ide-team.css). */
+.ide-task-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 12px; border: 0; border-radius: 6px; text-align: left;
+  background: transparent; color: color-mix(in oklab, var(--ink) 80%, transparent); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ide-task-row:hover { color: var(--ink); background: color-mix(in oklab, var(--panel2) 60%, transparent); }
+.ide-task-row[data-waiting] { color: var(--warn); }
+.ide-task-row[data-ended] { opacity: .65; }
+.ide-task-row-mark { width: 14px; flex: none; color: var(--mut); text-align: center; }
+.ide-task-row-count { flex: none; font-family: var(--mono); font-size: 9px; color: var(--mut); }
+.ide-task-row-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--dim); }
+.ide-task-row-dot[data-status="composing"], .ide-task-row-dot[data-status="running"] { background: var(--acc); }
+.ide-task-row-dot[data-status="awaiting-approval"] { background: var(--warn); }
+.ide-task-row-dot[data-status="done"] { background: var(--good); }
+.ide-task-row-dot[data-status="failed"] { background: var(--danger); }

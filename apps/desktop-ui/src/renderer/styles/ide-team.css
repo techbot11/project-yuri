@@ -1,0 +1,159 @@
+/* Yuri IDE team mode: the task tab, New Task and the role library. Yuri's tokens only (base.css); dark only. */
+
+.ide-task { height: 100%; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); }
+.ide-task-grid {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: minmax(320px, 46%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(140px, 38%);
+}
+.ide-task-q0 { grid-column: 1; grid-row: 1; border-right: 1px solid var(--line); }
+.ide-task-q1 { grid-column: 1; grid-row: 2; border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
+.ide-task-q2 { grid-column: 2; grid-row: 1 / span 2; }
+.ide-task-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ide-task-pane[data-drop] { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--acc) 60%, transparent); }
+.ide-task-pane-head {
+  height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+  border-bottom: 1px solid color-mix(in oklab, var(--line) 60%, transparent); cursor: grab;
+}
+.ide-task-pane-head:active { cursor: grabbing; }
+.ide-task-pane-body { flex: 1; min-height: 0; position: relative; }
+.ide-task-grip { width: 12px; height: 12px; flex: none; color: color-mix(in oklab, var(--mut) 60%, transparent); }
+.ide-task-label { font-family: var(--mono); font-size: 8.5px; text-transform: uppercase; letter-spacing: .12em; color: var(--mut); }
+.ide-task-meta { font-size: 9.5px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ide-task-meta-strong { font-size: 10.5px; font-weight: 600; color: var(--ink); }
+.ide-task-spacer { flex: 1; min-width: 0; }
+.ide-task-center { height: 100%; display: grid; place-items: center; text-align: center; }
+.ide-task-status { font-size: 10.5px; font-weight: 600; }
+.ide-task-status[data-tone="running"] { color: var(--acc); }
+.ide-task-status[data-tone="waiting"] { color: var(--warn); }
+.ide-task-status[data-tone="success"] { color: var(--good); }
+.ide-task-status[data-tone="error"] { color: var(--danger); }
+.ide-task-status[data-tone="muted"] { color: var(--mut); }
+.ide-task-owed { font-size: 10.5px; font-weight: 600; color: var(--warn); }
+.ide-task-icon {
+  width: 20px; height: 20px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: var(--mut); cursor: pointer;
+}
+.ide-task-icon:hover { background: var(--panel2); color: var(--ink); }
+.ide-task-icon svg { width: 13px; height: 13px; }
+.ide-task-menu-wrap { position: relative; }
+.ide-task-menu { position: absolute; right: 0; top: 22px; z-index: 20; min-width: 150px; }
+.ide-task-log { height: 100%; display: flex; flex-direction: column; }
+.ide-task-log > :first-child { flex: 1; min-height: 0; }
+.ide-task-compose { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--line); }
+.ide-task-compose input {
+  flex: 1; min-width: 0; font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
+}
+.ide-task-md { font-size: 10.5px; line-height: 1.4; color: var(--mut); overflow-wrap: anywhere; }
+.ide-task-md p { margin: 2px 0; }
+.ide-task-md pre, .ide-task-md code { font-family: var(--mono); font-size: 10px; }
+.ide-task-md pre { white-space: pre-wrap; background: var(--panel2); padding: 4px 6px; border-radius: 4px; }
+.ide-task-details { width: 560px; max-height: 80vh; overflow: auto; }
+.ide-task-brief { margin: 0; white-space: pre-wrap; font-size: 11.5px; line-height: 1.5; }
+.ide-task-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; }
+.ide-task-field { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 11px; }
+.ide-task-field > :last-child { overflow: hidden; text-overflow: ellipsis; }
+
+/* Gate bar: a member asking to proceed. */
+.ide-gate {
+  flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+  background: color-mix(in oklab, var(--warn) 9%, transparent); border-bottom: 1px solid color-mix(in oklab, var(--warn) 35%, transparent);
+}
+.ide-gate-icon {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--warn);
+  background: color-mix(in oklab, var(--warn) 18%, transparent); border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent);
+}
+.ide-gate-icon svg { width: 14px; height: 14px; }
+.ide-gate-text { flex: 1; min-width: 0; font-size: 12px; }
+.ide-gate-text p { margin: 2px 0 0; font-size: 10.5px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-gate-chip { font-family: var(--mono); font-size: 9px; color: var(--mut); background: var(--panel2); border-radius: 4px; padding: 1px 6px; }
+.ide-gate input {
+  width: 208px; flex: none; font: inherit; font-size: 11px; color: var(--ink); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+}
+.ide-gate .btn-primary { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
+
+/* Team graph: a dashed task card, then each member as a card tinted by its live status. */
+.ide-graph { height: 100%; overflow: auto; padding: 8px 12px; }
+.ide-graph-canvas { position: relative; margin: 0 auto; }
+.ide-graph-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
+.ide-graph-edges path { fill: none; stroke: var(--line2); stroke-width: 1.25; }
+.ide-graph-task, .ide-graph-node {
+  position: absolute; display: flex; overflow: hidden; padding: 0; text-align: left; font: inherit; color: var(--ink);
+  border-radius: 8px; cursor: pointer;
+}
+.ide-graph-task {
+  flex-direction: column; justify-content: center; gap: 1px; padding: 0 10px; border: 1px dashed var(--line2);
+  background: color-mix(in oklab, var(--task-color, var(--panel2)) 10%, var(--panel));
+  border-color: color-mix(in oklab, var(--task-color, var(--line2)) 55%, transparent);
+}
+.ide-graph-task[aria-pressed="true"], .ide-graph-node[aria-pressed="true"] { border-color: var(--acc); box-shadow: 0 0 0 2px color-mix(in oklab, var(--acc) 25%, transparent); }
+.ide-graph-node {
+  --st: var(--dim);
+  border: 1px solid color-mix(in oklab, var(--st) 45%, transparent);
+  background: color-mix(in oklab, var(--st) 9%, var(--panel));
+}
+.ide-graph-node:hover, .ide-graph-task:hover { border-color: color-mix(in oklab, var(--acc) 60%, transparent); }
+.ide-graph-node[data-status="running"] { --st: var(--acc); }
+.ide-graph-node[data-status="waiting"] { --st: var(--warn); animation: ide-graph-wait 1.6s ease-in-out infinite; }
+.ide-graph-node[data-status="done"] { --st: var(--good); }
+.ide-graph-node[data-status="error"] { --st: var(--danger); }
+.ide-graph-node[data-dismissed] { opacity: .55; }
+@keyframes ide-graph-wait { 50% { box-shadow: 0 0 0 3px color-mix(in oklab, var(--warn) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .ide-graph-node[data-status="waiting"] { animation: none; } }
+.ide-graph-bar { width: 3px; flex: none; background: var(--st); }
+.ide-graph-body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 0 10px; }
+.ide-graph-row { display: flex; align-items: center; gap: 6px; }
+.ide-graph-role-icon { width: 12px; height: 12px; flex: none; color: color-mix(in oklab, var(--st) 70%, transparent); }
+.ide-graph-kicker { font-family: var(--mono); font-size: 8px; text-transform: uppercase; letter-spacing: .1em; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-graph-ro { flex: none; font-family: var(--mono); font-size: 7.5px; color: var(--mut); background: var(--panel2); border-radius: 3px; padding: 0 4px; }
+.ide-graph-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--st); }
+.ide-graph-title { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-graph-sub { font-size: 9.5px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-graph-detail { font-size: 9.5px; font-weight: 500; color: color-mix(in oklab, var(--st) 88%, var(--ink)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Coordination timeline. */
+.ide-timeline { height: 100%; overflow-y: auto; padding: 8px 12px; }
+.ide-timeline ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ide-timeline li { display: flex; gap: 8px; }
+.ide-timeline-time { width: 32px; flex: none; padding-top: 3px; text-align: right; font-family: var(--mono); font-size: 9px; color: var(--mut); }
+.ide-timeline-dot { width: 6px; height: 6px; flex: none; margin-top: 6px; border-radius: 50%; background: var(--dim); }
+.ide-timeline-dot[data-kind="hire"], .ide-timeline-dot[data-kind="handoff"], .ide-timeline-dot[data-kind="progress"] { background: var(--acc); }
+.ide-timeline-dot[data-kind="question"], .ide-timeline-dot[data-kind="answer"], .ide-timeline-dot[data-kind^="gate"] { background: var(--warn); }
+.ide-timeline-dot[data-kind="result"] { background: var(--good); }
+.ide-timeline-dot[data-kind="blocked"] { background: var(--danger); }
+.ide-timeline-dot[data-kind="user"] { background: var(--plan); }
+.ide-timeline-body { flex: 1; min-width: 0; border-radius: 6px; padding: 2px 6px; }
+.ide-timeline li[data-involves] .ide-timeline-body { background: color-mix(in oklab, var(--panel2) 60%, transparent); }
+.ide-timeline-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 10.5px; color: var(--mut); }
+.ide-timeline-head button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
+.ide-timeline-head button:hover:not(:disabled) { text-decoration: underline; }
+.ide-timeline-head button:disabled { cursor: default; }
+.ide-timeline-kind { font-family: var(--mono); font-size: 8.5px; text-transform: uppercase; letter-spacing: .08em; }
+.ide-timeline-files { margin: 0; font-family: var(--mono); font-size: 9px; color: color-mix(in oklab, var(--mut) 80%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* New Task and the role library. */
+.ide-newtask { width: 460px; }
+.ide-newtask textarea, .ide-roles textarea, .ide-roles select {
+  font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; resize: vertical;
+}
+.ide-newtask-roles label { display: flex; align-items: center; gap: 6px; }
+.ide-role-icon { width: 13px; height: 13px; flex: none; color: var(--mut); }
+.ide-role-tag { font-family: var(--mono); font-size: 8.5px; color: var(--mut); background: var(--panel2); border-radius: 3px; padding: 0 4px; }
+.ide-link { padding: 0; margin-left: 6px; border: 0; background: none; font: inherit; font-size: 11px; color: var(--acc); cursor: pointer; }
+.ide-roles { width: 720px; max-height: 86vh; }
+.ide-roles-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ide-roles-head .ide-hint { flex: 1 1 320px; }
+.ide-roles-body { display: flex; min-height: 340px; max-height: 60vh; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ide-roles-list { width: 176px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 6px; overflow-y: auto; border-right: 1px solid var(--line); }
+.ide-roles-list button {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; text-align: left;
+  background: transparent; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ide-roles-list button:hover { background: color-mix(in oklab, var(--panel2) 60%, transparent); }
+.ide-roles-list button[data-on] { background: var(--panel2); }
+.ide-roles-list button[data-off] { opacity: .5; }
+.ide-roles-edit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow-y: auto; }
+.ide-roles-row { display: flex; gap: 10px; }
+.ide-roles-row > .ide-field { flex: 1; min-width: 0; }
+.ide-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
