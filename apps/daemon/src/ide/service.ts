@@ -19,6 +19,7 @@ import type { HostClient } from './host-client';
 import type { HostEvent } from './host/protocol';
 import { newApprovalId } from './host/chat-manager';
 import type { IdeEditor } from './editor';
+import type { ControlDispatcher } from './control/dispatch';
 import { addWorktree, listWorktrees, pruneWorktrees, removeWorktree } from './git/worktree';
 import { prepareSetupCommand, runCleanupScript } from './git/worktree-setup';
 
@@ -32,11 +33,14 @@ const COLORS = ['#dd8a6a', '#8fb996', '#7aa6d6', '#c9a0dc', '#e0c36a', '#6ac2c2'
 
 export class IdeService {
   readonly approvals: IdeApprovals;
-  private readonly status = new Map<string, IdeSessionStatus>();
+  private readonly status_ = new Map<string, IdeSessionStatus>();
   private stateTimer: NodeJS.Timeout | null = null;
   streams: IdeStreamsLike = { push: () => {} };
   /** The editor backend (files, search, git, language servers); set by boot. */
   editor: IdeEditor | null = null;
+  /** Runs the agent control tools for calls the host forwards; set by boot. */
+  control: ControlDispatcher | null = null;
+  private readonly exits = new Map<string, number | null>();
 
   constructor(private readonly d: {
     store: IdeStore;
@@ -52,6 +56,8 @@ export class IdeService {
     onOpencodeOwned?(ids: ReadonlySet<string>): void;
     /** The agent control proxy for Claude sessions and where team members' role prompts are written. */
     control?: { proxy: ControlProxy; sock: string; promptsDir: string };
+    /** A desktop notification through the primary window; false when no window could show it. */
+    notify?(title: string, body: string): boolean;
   }) {
     this.approvals = new IdeApprovals({
       broadcast: (m) => d.broadcast(m),
@@ -65,7 +71,7 @@ export class IdeService {
   }
 
   state(): IdeState { return this.d.store.state(); }
-  statuses(): Record<string, IdeSessionStatus> { return Object.fromEntries(this.status); }
+  statuses(): Record<string, IdeSessionStatus> { return Object.fromEntries(this.status_); }
 
   // ── projects & groups ──
   addProject(p: string, name?: string): IdeProject {
@@ -174,7 +180,13 @@ export class IdeService {
   // ── sessions ──
   session(id: string): IdeSession | undefined { return this.state().sessions.find((s) => s.id === id); }
 
-  async startSession(o: { projectId: string; adapterId: IdeAdapterId; view?: IdeView; name?: string }): Promise<IdeSession> {
+  async startSession(o: {
+    projectId: string; adapterId: IdeAdapterId; view?: IdeView; name?: string;
+    /** Set when an agent (control tools, a task lead) starts it; such sessions nest under their parent. */
+    parentSessionId?: string | null; createdBy?: 'user' | 'agent'; extraArgs?: string | null;
+    /** false: create the row only (a team member's role row is added before it opens). */
+    open?: boolean;
+  }): Promise<IdeSession> {
     const project = this.state().projects.find((p) => p.id === o.projectId);
     if (!project) throw new IdeError('not_found', 'No such project');
     if (!this.d.exists(project.path)) throw new IdeError('folder_missing', 'That folder no longer exists');
@@ -187,10 +199,13 @@ export class IdeService {
       if (!(await this.d.opencode.available())) throw new IdeError('adapter_unavailable', 'Start your opencode service (`opencode serve --service`) to use opencode here');
       resumeId = (await this.d.opencode.create({ directory: project.path, title: name })).resumeId;
     }
-    const s = this.d.store.addSession({ projectId: project.id, name, cwd: project.path, adapterId: o.adapterId, view, resumeId, extraArgs: null });
+    const s = this.d.store.addSession({
+      projectId: project.id, name, cwd: project.path, adapterId: o.adapterId, view, resumeId, extraArgs: o.extraArgs ?? null,
+      parentSessionId: o.parentSessionId ?? null, createdBy: o.createdBy ?? 'user', nameSetByUser: !!o.name?.trim() && o.createdBy === 'agent',
+    });
     this.syncOpencodeOwned();
     this.changed();
-    await this.open(s);
+    if (o.open !== false) await this.open(s);
     return s;
   }
 
@@ -239,10 +254,49 @@ export class IdeService {
   async removeSession(id: string): Promise<void> {
     await this.stopSession(id).catch(() => {});
     this.d.store.removeSession(id);
-    this.status.delete(id);
+    this.status_.delete(id);
     this.syncOpencodeOwned();
     this.changed();
   }
+
+  renameSession(id: string, name: string): void {
+    if (!name.trim()) throw new IdeError('bad_request', 'Give the session a name');
+    this.d.store.updateSession(id, { name: name.trim(), nameSetByUser: true });
+    this.changed();
+  }
+
+  /** Ids with a live PTY or chat in the session host right now. */
+  async liveIds(): Promise<Set<string>> {
+    const snap = await this.d.host.request<{ sessions: { id: string }[] }>('snapshot');
+    return new Set(snap.sessions.map((x) => x.id));
+  }
+  /** Whether a session is running: its host side is live, or it is an opencode chat (on the user's service). */
+  isRunning(s: IdeSession, live: ReadonlySet<string>): boolean {
+    return (s.adapterId === 'opencode' && s.view === 'chat') || live.has(s.id);
+  }
+  exitCode(id: string): number | null { return this.exits.get(id) ?? null; }
+  status(id: string): IdeSessionStatus | null { return this.status_.get(id) ?? null; }
+  /** Types a team/agent message into a terminal session when it is ready (`first`) or its turn has ended (`settled`). */
+  deliver(sessionId: string, text: string, mode: 'first' | 'settled'): Promise<unknown> { return this.d.host.request('pty.deliver', { sessionId, text, mode }); }
+  /** Raw keystrokes into a PTY (Escape, Ctrl-C, a line for a shell). */
+  ptyWrite(sessionId: string, data: string): Promise<unknown> { return this.d.host.request('pty.input', { sessionId, data }); }
+  /** A prompt typed into a terminal-view agent around the user's draft, then Enter. */
+  ptySubmit(sessionId: string, text: string): Promise<unknown> { return this.d.host.request('pty.submit', { sessionId, text }); }
+  /** Plain-text replay of a PTY (terminal view or plain terminal); null when it never ran. */
+  async replay(id: string): Promise<string | null> {
+    const snap = await this.d.host.request<{ sessions: { id: string; replay?: string }[] }>('snapshot');
+    const hit = snap.sessions.find((x) => x.id === id);
+    return hit ? hit.replay ?? '' : null;
+  }
+  /** A chat session's items (Claude from the host, opencode from the user's service). */
+  async chatItems(s: IdeSession): Promise<ChatItem[]> {
+    if (s.adapterId === 'opencode') return this.d.opencode.history(s.resumeId ?? '').catch(() => []);
+    const r = await this.d.host.request<{ items: ChatItem[] }>('chat.items', { sessionId: s.id }).catch(() => ({ items: [] as ChatItem[] }));
+    return r.items ?? [];
+  }
+  notify(title: string, body: string): boolean { return this.d.notify?.(title, body) ?? false; }
+  /** Stops a session's live side so it can be re-homed (move_session). */
+  stopForMove(s: IdeSession): Promise<void> { return this.stopLive(s); }
 
   // ── plain terminals (separate from agent sessions; their PTYs live in the session host) ──
   terminal(id: string): IdeTerminal | undefined { return this.state().terminals.find((t) => t.id === id); }
@@ -358,7 +412,8 @@ export class IdeService {
       case 'resume_id':
         if (this.session(e.sessionId)?.resumeId !== e.resumeId) { this.d.store.setResumeId(e.sessionId, e.resumeId); this.changed(); }
         break;
-      case 'pty_exit': this.d.broadcast({ type: 'ide_session_exit', sessionId: e.sessionId, code: e.code }); this.setStatus(e.sessionId, null); break;
+      case 'pty_exit': this.exits.set(e.sessionId, e.code); this.d.broadcast({ type: 'ide_session_exit', sessionId: e.sessionId, code: e.code }); this.setStatus(e.sessionId, null); break;
+      case 'control_call': void this.runControlCall(e); break;
     }
   }
 
@@ -383,6 +438,19 @@ export class IdeService {
     for (const r of snap.approvals) this.approvals.raise(r, { kind: 'host' });
     for (const [id, st] of Object.entries(snap.status)) this.setStatus(id, st);
     this.changed();
+    // Only now may the host hand this daemon agent control calls (it has just been built or rebuilt).
+    if (this.control) await this.d.host.request('control.ready').catch(() => {});
+  }
+
+  /** Runs one agent control call and answers it on the host's control socket. */
+  private async runControlCall(e: Extract<HostEvent, { event: 'control_call' }>): Promise<void> {
+    let reply: { ok: true; result: unknown } | { ok: false; error: string };
+    if (!this.control) reply = { ok: false, error: 'Yuri IDE is starting. Try again in a moment.' };
+    else {
+      try { reply = { ok: true, result: e.tool === '__list__' ? this.control.list(e.sessionId) : await this.control.run(e.sessionId, e.tool, e.args) }; }
+      catch (err) { reply = { ok: false, error: err instanceof Error ? err.message : String(err) }; }
+    }
+    await this.d.host.request('control.reply', { callId: e.callId, ...reply }).catch(() => {});
   }
 
   /** Daemon shutdown: no state broadcast may fire after the store closes. */
@@ -396,7 +464,7 @@ export class IdeService {
   }
 
   private setStatus(id: string, st: IdeSessionStatus | null): void {
-    if (st) this.status.set(id, st); else this.status.delete(id);
+    if (st) this.status_.set(id, st); else this.status_.delete(id);
     this.d.broadcast({ type: 'ide_status', sessionId: id, status: st });
   }
 

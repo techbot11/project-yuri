@@ -14,6 +14,7 @@ import { findExecutable } from '../system-path';
 import { claudeAdapter } from './agents/claude-launcher';
 import { IdeAdapterRegistry, plainAdapter } from './agents/core';
 import { OpencodeIdeAdapter, opencodeAdapter } from './agents/opencode';
+import { ControlDispatcher } from './control/dispatch';
 import { HostClient } from './host-client';
 import { IdeEditor } from './editor';
 import { ensureHost } from './host-runtime';
@@ -50,6 +51,8 @@ export async function startIde(d: {
   db: ConstructorParameters<typeof IdeStore>[0];
   broadcast(m: object): void;
   onOpencodeOwned(ids: ReadonlySet<string>): void;
+  /** A desktop notification via the primary window (agent control `notify_user`). */
+  notify?(title: string, body: string): boolean;
   log(msg: string): void;
 }): Promise<{ ok: true; service: IdeService; stop(): void } | { ok: false; error: string }> {
   try {
@@ -81,7 +84,9 @@ export async function startIde(d: {
       pluginDir, claudePath: () => findExecutable('claude') ?? 'claude', eventsPath: paths.eventsFile,
       onOpencodeOwned: d.onOpencodeOwned,
       control: { proxy: controlProxy, sock: paths.controlSock, promptsDir: path.join(paths.tasksDir, 'prompts') },
+      ...(d.notify ? { notify: d.notify } : {}),
     });
+    service.control = new ControlDispatcher(service, [], d.log);
     const editor = new IdeEditor({
       root: (id) => service?.state().projects.find((p) => p.id === id)?.path ?? null,
       broadcast: d.broadcast, lspDir: paths.lspDir,

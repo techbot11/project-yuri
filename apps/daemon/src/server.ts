@@ -2845,6 +2845,7 @@ export class DaemonServer {
         }
       },
       onOpencodeOwned: (ids) => this.opencodeWatch.skipSessions(ids),
+      notify: (title, body) => { this.sendToPrimary({ type: 'notify', title, body }); return this.clients.size > 0; },
       log: (msg) => console.log(msg),
     });
     if (!res.ok) {
