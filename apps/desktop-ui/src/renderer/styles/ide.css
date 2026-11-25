@@ -219,3 +219,10 @@
 .ide-context-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .ide-context-rows li { display: flex; justify-content: space-between; color: var(--mut); }
 .ide-context-rows li[data-kind="free"] { opacity: .6; }
+.ide-msg-task { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.ide-task-line { display: flex; align-items: center; gap: 8px; }
+.ide-task-kind { color: var(--mut); }
+.ide-task-status { margin-left: auto; color: var(--mut); }
+.ide-msg-task[data-status="running"] .ide-task-status { color: var(--acc); }
+.ide-msg-task[data-status="failed"] .ide-task-status { color: var(--danger); }
+.ide-signin-btn { display: block; margin-top: 8px; }

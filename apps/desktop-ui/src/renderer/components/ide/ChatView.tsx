@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useIdeStore } from '../../stores/ide'
+import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import { ideRequest } from '../../lib/ide-messages'
 import { approvalActions, chatRows, renderMarkdown, type ChatRow } from '../../lib/ide-chat'
 import type { IdeApprovalRequest, IdePermissionMode, IdeSession } from '../../lib/ide-types'
@@ -25,7 +26,7 @@ export default function ChatView({ session }: { session: IdeSession }) {
     <div className="ide-chat">
       <div className="ide-chat-log">
         {rows.length === 0 && <div className="ide-empty">Start the conversation below.</div>}
-        {rows.map((r) => <Row key={r.id} row={r} />)}
+        {rows.map((r) => <Row key={r.id} row={r} session={session} />)}
         {approvals.map((a) => <ApprovalCard key={a.id} request={a} adapter={session.adapterId} />)}
         <div ref={end} />
       </div>
@@ -34,8 +35,9 @@ export default function ChatView({ session }: { session: IdeSession }) {
   )
 }
 
-function Row({ row }: { row: ChatRow }) {
+function Row({ row, session }: { row: ChatRow; session: IdeSession }) {
   const [open, setOpen] = useState(false)
+  if (row.kind === 'task') return <TaskRow row={row} sessionId={session.id} />
   if (row.kind === 'tool') {
     return (
       <div className="ide-msg ide-msg-tool">
@@ -55,8 +57,37 @@ function Row({ row }: { row: ChatRow }) {
     )
   }
   if (row.kind === 'user') return <div className="ide-msg ide-msg-user">{row.text}</div>
-  if (row.kind === 'error') return <div className="ide-msg ide-msg-error" role="alert">{row.text}</div>
+  if (row.kind === 'error') return (
+    <div className="ide-msg ide-msg-error" role="alert">
+      {row.text}
+      {row.signIn && (
+        <button type="button" className="btn ide-signin-btn" onClick={() => void ideRequest<{ id: string }>('ide_terminals_create', { projectId: session.projectId, name: 'Claude sign-in', command: 'claude auth login' })
+          .then((t) => useIdeWorkspace.getState().showTerminal(session.projectId, t.id)).catch(() => {})}>Sign in to Claude Code</button>
+      )}
+    </div>
+  )
   return <div className="ide-msg ide-msg-assistant" data-partial={row.partial ? '' : undefined} dangerouslySetInnerHTML={{ __html: renderMarkdown(row.text) }} />
+}
+
+const TASK_STATUS: Record<string, string> = { running: 'Running', completed: 'Finished', failed: 'Failed', stopped: 'Stopped', killed: 'Stopped' }
+
+/** A background task the agent started (a long shell, a background agent): read its output, or stop it. */
+function TaskRow({ row, sessionId }: { row: Extract<ChatRow, { kind: 'task' }>; sessionId: string }) {
+  const [out, setOut] = useState<string | null>(null)
+  const read = () => void ideRequest<{ kind: string; text?: string; truncated?: boolean }>('ide_chat_task_read', { sessionId, taskId: row.taskId })
+    .then((r) => setOut(r.kind === 'output' ? `${r.truncated ? '… (last 16 KB)\n' : ''}${r.text ?? ''}` : 'No output to show yet.'), () => setOut('Could not read its output.'))
+  return (
+    <div className="ide-msg ide-msg-task" data-status={row.status}>
+      <div className="ide-task-line">
+        <span className="ide-task-kind">{row.taskKind === 'agent' ? 'Background agent' : row.taskKind === 'command' ? 'Background command' : 'Background task'}</span>
+        <span className="ide-tool-sum">{row.text}</span>
+        <span className="ide-task-status">{TASK_STATUS[row.status] ?? row.status}</span>
+        <button type="button" className="ide-icon-btn" onClick={() => (out === null ? read() : setOut(null))} aria-expanded={out !== null}>{out === null ? 'Read' : 'Hide'}</button>
+        {row.status === 'running' && <button type="button" className="ide-icon-btn" onClick={() => void ideRequest('ide_chat_task_stop', { sessionId, taskId: row.taskId }).catch(() => {})}>Stop</button>}
+      </div>
+      {out !== null && <pre className="ide-tool-body">{out}</pre>}
+    </div>
+  )
 }
 
 /** A question's fields, from either shape: Claude's AskUserQuestion or an opencode form. */

@@ -49,10 +49,14 @@ export interface IdeApprovalRequest {
 }
 
 export type ChatItem = {
-  kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'tool_result' | 'system' | 'error';
+  kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'tool_result' | 'system' | 'error' | 'task';
   id: string; text?: string; tool?: string; input?: unknown; output?: string; partial?: boolean; at: number;
   /** Taken back by the user (retract): drop it from the transcript. */
   removed?: boolean;
+  /** A background task (kind 'task'): the SDK's task id, what runs, and running | completed | failed | stopped. */
+  taskId?: string; taskKind?: 'agent' | 'command' | 'other'; status?: string;
+  /** An error that means the agent is not signed in: the chat offers to run its sign-in. */
+  signIn?: boolean;
 };
 
 // ── Phase 2: the editor ──

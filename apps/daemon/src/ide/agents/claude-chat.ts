@@ -5,6 +5,7 @@
 // Tool calls, questions (AskUserQuestion), plan approval (ExitPlanMode) and MCP elicitations all come
 // back as approval requests; nothing here times out — the user answers, or the session closes.
 
+import fs from 'node:fs';
 import type { ChatItem, IdeApprovalRequest, IdePermissionMode } from '@yuri/shared-types';
 
 export type ApprovalAnswer =
@@ -19,6 +20,8 @@ export interface ChatConnection {
   setEffort(e: string | null): Promise<void>;
   listModels(): Promise<ChatModel[]>;
   readContext(): Promise<ContextView | null>;
+  readTask(taskId: string): Promise<TaskOutput>;
+  stopTask(taskId: string): Promise<void>;
   close(): void;
 }
 
@@ -37,7 +40,29 @@ export type QueryFn = (args: { prompt: AsyncIterable<unknown>; options: Record<s
   supportedModels?(): Promise<Array<{ value: string; displayName?: string; supportsEffort?: boolean; supportedEffortLevels?: string[] }>>;
   getContextUsage?(o: unknown): Promise<unknown>;
   applyFlagSettings?(s: Record<string, unknown>): Promise<void>;
+  stopTask?(taskId: string): Promise<void>;
 };
+
+export type TaskOutput = { kind: 'output'; text: string; truncated: boolean } | { kind: 'unavailable' };
+const TASK_TAIL_BYTES = 16 * 1024;
+/** Errors that mean the agent is not signed in (or its sign-in expired). */
+export const SIGN_IN_NEEDED = /isn’t signed in|isn't signed in|couldn’t sign in|authentication_failed|not logged in|run \/login|invalid api key|oauth token.*expired|\b401\b/i;
+const taskKindOf = (type: unknown): 'agent' | 'command' | 'other' => {
+  const t = typeof type === 'string' ? type : '';
+  return t.includes('agent') ? 'agent' : /bash|shell/.test(t) ? 'command' : 'other';
+};
+
+/** The last 16 KB of a background task's output file (written by Claude Code itself). */
+async function readTail(file: string): Promise<TaskOutput> {
+  const h = await fs.promises.open(file, 'r');
+  try {
+    const { size } = await h.stat();
+    const length = Math.min(size, TASK_TAIL_BYTES);
+    const buf = Buffer.alloc(length);
+    await h.read(buf, 0, length, size - length);
+    return { kind: 'output', text: buf.toString('utf8'), truncated: size > length };
+  } finally { await h.close(); }
+}
 
 export interface ChatModel { id: string; label: string; efforts: string[] }
 export interface ContextView { used: number; max: number; rows: { label: string; tokens: number; kind: 'used' | 'reserved' | 'free' }[] }
@@ -194,6 +219,15 @@ export function startClaudeChat(o: ClaudeChatOptions): ChatConnection {
   let streamId: string | null = null;
   const blocks = new Map<string, ChatItem>();
   const streamed = new Set<string>();
+  // Background tasks (a `run_in_background` shell, a background agent): one transcript row per task.
+  const tasks = new Map<string, ChatItem>();
+  const outputFiles = new Map<string, string>();
+  const upsertTask = (id: string, patch: Partial<ChatItem>) => {
+    const prev = tasks.get(id) ?? { kind: 'task' as const, id: `task:${id}`, taskId: id, taskKind: 'other' as const, text: '', status: 'running', at: now() };
+    const next = { ...prev, ...patch };
+    tasks.set(id, next);
+    o.onItem(next);
+  };
 
   const handle = (m: any) => {
     if (!m || typeof m !== 'object') return;
@@ -201,6 +235,19 @@ export function startClaudeChat(o: ClaudeChatOptions): ChatConnection {
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init' && str(m.session_id)) o.onResumeId(m.session_id);
+        else if (m.subtype === 'background_tasks_changed' && Array.isArray(m.tasks)) {
+          const running = new Set<string>();
+          for (const t of m.tasks) {
+            if (!t || t.ambient || !str(t.task_id)) continue;
+            running.add(t.task_id);
+            if (tasks.get(t.task_id)?.status !== 'running' || !tasks.has(t.task_id)) upsertTask(t.task_id, { taskKind: taskKindOf(t.task_type), text: str(t.description), status: 'running' });
+          }
+          // A task that left the running list without a notification has ended.
+          for (const [id, t] of tasks) if (t.status === 'running' && !running.has(id)) upsertTask(id, { status: 'completed' });
+        } else if (m.subtype === 'task_notification' && str(m.task_id)) {
+          if (str(m.output_file)) outputFiles.set(m.task_id, m.output_file);
+          if (tasks.has(m.task_id) || (!m.ambient && !m.skip_transcript)) upsertTask(m.task_id, { status: str(m.status) || 'completed' });
+        }
         return;
       case 'stream_event': {
         const ev = m.event;
@@ -238,7 +285,7 @@ export function startClaudeChat(o: ClaudeChatOptions): ChatConnection {
             blocks.delete(key);
           }
         });
-        if (m.error) o.onItem({ kind: 'error', id: `error:${str(m.uuid) || id}`, text: `The request failed (${str(m.error)}).`, at: now() });
+        if (m.error) o.onItem({ kind: 'error', id: `error:${str(m.uuid) || id}`, text: `The request failed (${str(m.error)}).`, at: now(), ...(SIGN_IN_NEEDED.test(str(m.error)) ? { signIn: true } : {}) });
         return;
       }
       case 'user':
@@ -249,7 +296,8 @@ export function startClaudeChat(o: ClaudeChatOptions): ChatConnection {
         return;
       case 'result':
         if (m.is_error && m.subtype !== 'success') {
-          o.onItem({ kind: 'error', id: `result:${str(m.uuid) || now()}`, text: str(m.result) || `The turn ended with an error (${str(m.subtype)}).`, at: now() });
+          const text = str(m.result) || `The turn ended with an error (${str(m.subtype)}).`;
+          o.onItem({ kind: 'error', id: `result:${str(m.uuid) || now()}`, text, at: now(), ...(SIGN_IN_NEEDED.test(text) ? { signIn: true } : {}) });
         }
         o.onTurnEnd();
         return;
@@ -278,6 +326,12 @@ export function startClaudeChat(o: ClaudeChatOptions): ChatConnection {
     listModels: async () => ((await q.supportedModels?.()) ?? []).map((x) => ({
       id: x.value, label: x.displayName ?? x.value, efforts: x.supportsEffort ? (x.supportedEffortLevels ?? []).filter((e) => EFFORTS.has(e)) : [],
     })),
+    readTask: async (taskId) => {
+      const file = outputFiles.get(taskId);
+      if (!file) return { kind: 'unavailable' };
+      try { return await readTail(file); } catch { return { kind: 'unavailable' }; }
+    },
+    stopTask: async (taskId) => { if (tasks.has(taskId)) await q.stopTask?.(taskId); },
     readContext: async () => contextView(await q.getContextUsage?.({ detail: 'full' })),
     close() { inbox.end(); abort.abort(); },
   };

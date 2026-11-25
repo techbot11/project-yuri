@@ -220,3 +220,37 @@ describe('chat effort and context', () => {
     expect(await conn.listModels()).toEqual([{ id: 'opus', label: 'Opus', efforts: ['low', 'high'] }, { id: 'haiku', label: 'Haiku', efforts: [] }]);
   });
 });
+
+describe('chat background tasks and sign-in', () => {
+  it('a background task is one row: running, then its final status; its output tail can be read', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ide-task-')), 'b1.output');
+    fs.writeFileSync(out, 'x'.repeat(20_000) + 'END');
+    const { fq, events, mgr } = setup();
+    fq.push({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash', description: 'npm run dev' }, { task_id: 'amb', task_type: 'x', description: 'hidden', ambient: true }] });
+    await tick(20);
+    expect(chatItems(events).filter((i) => i.kind === 'task').at(-1)).toMatchObject({ id: 'task:b1', taskId: 'b1', taskKind: 'command', text: 'npm run dev', status: 'running' });
+    expect(chatItems(events).some((i) => i.taskId === 'amb')).toBe(false);
+    fq.push({ type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'completed', output_file: out, uuid: 'u1' });
+    await tick(20);
+    expect(chatItems(events).filter((i) => i.id === 'task:b1').at(-1)).toMatchObject({ status: 'completed' });
+    const conn = mgr.connection('s1')!;
+    const r = await conn.readTask('b1');
+    expect(r).toMatchObject({ kind: 'output', truncated: true });
+    expect((r as any).text.endsWith('END')).toBe(true);
+    expect((r as any).text.length).toBe(16 * 1024);
+    expect(await conn.readTask('nope')).toEqual({ kind: 'unavailable' });
+  });
+
+  it('marks an auth failure so the chat can offer to sign in', async () => {
+    const { fq, events } = setup();
+    fq.push({ type: 'result', is_error: true, subtype: 'error_during_execution', result: 'Invalid API key · Please run /login', uuid: 'r1' });
+    fq.push({ type: 'result', is_error: true, subtype: 'error_max_turns', result: 'Too many turns', uuid: 'r2' });
+    await tick(20);
+    const errs = chatItems(events).filter((i) => i.kind === 'error');
+    expect(errs.find((i) => i.id === 'result:r1')).toMatchObject({ signIn: true });
+    expect(errs.find((i) => i.id === 'result:r2')!.signIn).toBeUndefined();
+  });
+});

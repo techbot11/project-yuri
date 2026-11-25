@@ -111,6 +111,8 @@ async function main(): Promise<void> {
     'chat.setPermissionMode': (a: { sessionId: string; value: IdePermissionMode }) => chats.connection(a.sessionId)?.setPermissionMode(a.value) ?? null,
     'chat.setModel': (a: { sessionId: string; value: string | null }) => chats.connection(a.sessionId)?.setModel(a.value) ?? null,
     'chat.setEffort': (a: { sessionId: string; value: string | null }) => chats.connection(a.sessionId)?.setEffort(a.value) ?? null,
+    'chat.readTask': (a: { sessionId: string; taskId: string }) => chats.connection(a.sessionId)?.readTask(a.taskId) ?? { kind: 'unavailable' },
+    'chat.stopTask': (a: { sessionId: string; taskId: string }) => chats.connection(a.sessionId)?.stopTask(a.taskId) ?? null,
     'chat.models': (a: { sessionId: string }) => chats.connection(a.sessionId)?.listModels() ?? [],
     'chat.context': (a: { sessionId: string }) => chats.connection(a.sessionId)?.readContext() ?? null,
     'chat.items': (a: { sessionId: string }) => ({ items: chats.items(a.sessionId), queue: chats.queued(a.sessionId) }),

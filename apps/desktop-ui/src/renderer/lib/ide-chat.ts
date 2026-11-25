@@ -4,7 +4,8 @@ import type { ChatItem, IdeApprovalRequest } from './ide-types'
 
 /** One row of the chat transcript: a message, a thinking block, or a tool call with its result. */
 export type ChatRow =
-  | { kind: 'user' | 'assistant' | 'thinking' | 'system' | 'error'; id: string; text: string; partial: boolean }
+  | { kind: 'user' | 'assistant' | 'thinking' | 'system' | 'error'; id: string; text: string; partial: boolean; signIn?: boolean }
+  | { kind: 'task'; id: string; taskId: string; taskKind: 'agent' | 'command' | 'other'; text: string; status: string }
   | { kind: 'tool'; id: string; tool: string; summary: string; input: unknown; output: string | null }
 
 /** Pairs each tool call with its result (by tool-use id) and keeps everything else in order. */
@@ -15,7 +16,8 @@ export function chatRows(items: ChatItem[]): ChatRow[] {
   for (const i of items) {
     if (i.kind === 'tool_result') continue
     if (i.kind === 'tool') rows.push({ kind: 'tool', id: i.id, tool: i.tool ?? 'tool', summary: i.text ?? '', input: i.input, output: results.get(i.id) ?? null })
-    else rows.push({ kind: i.kind, id: i.id, text: i.text ?? '', partial: !!i.partial })
+    else if (i.kind === 'task') rows.push({ kind: 'task', id: i.id, taskId: i.taskId ?? '', taskKind: i.taskKind ?? 'other', text: i.text ?? '', status: i.status ?? 'running' })
+    else rows.push({ kind: i.kind, id: i.id, text: i.text ?? '', partial: !!i.partial, ...(i.signIn ? { signIn: true } : {}) })
   }
   return rows
 }

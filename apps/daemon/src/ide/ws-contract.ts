@@ -14,7 +14,8 @@
 //   ide_pty_submit {sessionId, text} (types a prompt into a terminal-view agent around the user's draft, then Enter)
 //   ide_chat_send|ide_chat_queue {sessionId, text} · ide_chat_send_now|ide_chat_queue_remove {sessionId, queuedId}
 //   ide_chat_retract|ide_chat_interrupt|ide_chat_models {sessionId}
-//   ide_chat_set_permission_mode|ide_chat_set_model|ide_chat_set_effort {sessionId, value} · ide_chat_context {sessionId} → {used, max, rows} | null · ide_approval_respond {id, answer}
+//   ide_chat_set_permission_mode|ide_chat_set_model|ide_chat_set_effort {sessionId, value} · ide_chat_context {sessionId} → {used, max, rows} | null
+//   ide_chat_task_read {sessionId, taskId} → {kind:'output', text, truncated} | {kind:'unavailable'} · ide_chat_task_stop {sessionId, taskId} · ide_approval_respond {id, answer}
 //   ide_settings_update {patch} · ide_get_state
 //   + the editor's ide_fs_* / ide_symbols_* / ide_git_* / ide_lsp_* requests (editor-contract.ts)
 //   + git panel / worktrees / PRs / terminals / scripts (git-contract.ts); terminals stream through ide_subscribe like sessions
@@ -42,7 +43,7 @@ export const IDE_TYPES: ReadonlySet<string> = new Set([
   'ide_sessions_archive', 'ide_sessions_unarchive', 'ide_sessions_set_view', 'ide_sessions_resume',
   'ide_subscribe', 'ide_unsubscribe', 'ide_pty_input', 'ide_pty_resize', 'ide_pty_submit',
   'ide_chat_send', 'ide_chat_queue', 'ide_chat_send_now', 'ide_chat_queue_remove', 'ide_chat_retract', 'ide_chat_interrupt',
-  'ide_chat_models', 'ide_chat_set_permission_mode', 'ide_chat_set_model', 'ide_chat_set_effort', 'ide_chat_context', 'ide_approval_respond', 'ide_settings_update',
+  'ide_chat_models', 'ide_chat_set_permission_mode', 'ide_chat_set_model', 'ide_chat_set_effort', 'ide_chat_context', 'ide_chat_task_read', 'ide_chat_task_stop', 'ide_approval_respond', 'ide_settings_update',
   'ide_import', ...EDITOR_TYPES, ...GIT_TYPES, ...TEAM_TYPES, ...EXTRAS_TYPES,
 ]);
 
@@ -167,6 +168,13 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
     case 'ide_chat_set_model': run(() => svc.setModel(sid, typeof payload.value === 'string' && payload.value ? payload.value : null)); break;
     case 'ide_chat_set_effort': run(() => { let v: string | null; try { v = cleanEffort(payload.value); } catch (e) { throw new IdeError('bad_request', (e as Error).message); } return svc.setEffort(sid, v); }); break;
     case 'ide_chat_context': run(() => svc.context(sid)); break;
+    // Background tasks of a Claude chat: the id is the SDK's own (checked before it reaches the host).
+    case 'ide_chat_task_read': case 'ide_chat_task_stop': run(() => {
+      const taskId = str(payload.taskId);
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(taskId)) throw new IdeError('bad_request', 'Not a task id');
+      if (svc.session(sid)?.adapterId !== 'claude') throw new IdeError('bad_request', 'Background tasks are Claude chat only');
+      return svc.host().request(type === 'ide_chat_task_read' ? 'chat.readTask' : 'chat.stopTask', { sessionId: sid, taskId });
+    }); break;
     case 'ide_approval_respond': run(() => svc.respondApproval(str(payload.id), payload.answer)); break;
     case 'ide_settings_update': run(() => { const s = store.updateSettings(cleanSettingsPatch(payload.patch)); svc.changed(); return s; }); break;
     // The user picked this file in the native dialog; it is only read.

@@ -10,6 +10,17 @@ describe('ide chat', () => {
     expect(rows).toEqual([{ kind: 'tool', id: 't1', tool: 'Bash', summary: 'ls', input: undefined, output: 'a.ts' }])
   })
 
+  it('a background task is its own row and an auth error keeps its sign-in flag', () => {
+    const rows = chatRows([
+      { kind: 'task', id: 'task:b1', taskId: 'b1', taskKind: 'command', text: 'npm run dev', status: 'running', at: 1 },
+      { kind: 'error', id: 'e', text: 'Not logged in', signIn: true, at: 2 },
+    ])
+    expect(rows).toEqual([
+      { kind: 'task', id: 'task:b1', taskId: 'b1', taskKind: 'command', text: 'npm run dev', status: 'running' },
+      { kind: 'error', id: 'e', text: 'Not logged in', partial: false, signIn: true },
+    ])
+  })
+
   it('a streaming assistant item stays one row and keeps its partial flag', () => {
     const rows = chatRows([{ kind: 'assistant', id: 'm:0', text: 'Hel', partial: true, at: 1 }])
     expect(rows).toEqual([{ kind: 'assistant', id: 'm:0', text: 'Hel', partial: true }])
