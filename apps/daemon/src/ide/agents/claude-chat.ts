@@ -16,8 +16,9 @@ export interface ChatConnection {
   interrupt(): Promise<void>;
   setPermissionMode(m: IdePermissionMode): Promise<void>;
   setModel(m: string | null): Promise<void>;
-  listModels(): Promise<{ id: string; label: string }[]>;
-  readContext(): Promise<unknown>;
+  setEffort(e: string | null): Promise<void>;
+  listModels(): Promise<ChatModel[]>;
+  readContext(): Promise<ContextView | null>;
   close(): void;
 }
 
@@ -33,9 +34,33 @@ export type QueryFn = (args: { prompt: AsyncIterable<unknown>; options: Record<s
   interrupt?(): Promise<void>;
   setPermissionMode?(m: string): Promise<void>;
   setModel?(m?: string): Promise<void>;
-  supportedModels?(): Promise<Array<{ value: string; displayName?: string }>>;
+  supportedModels?(): Promise<Array<{ value: string; displayName?: string; supportsEffort?: boolean; supportedEffortLevels?: string[] }>>;
   getContextUsage?(o: unknown): Promise<unknown>;
+  applyFlagSettings?(s: Record<string, unknown>): Promise<void>;
 };
+
+export interface ChatModel { id: string; label: string; efforts: string[] }
+export interface ContextView { used: number; max: number; rows: { label: string; tokens: number; kind: 'used' | 'reserved' | 'free' }[] }
+
+/** The SDK's context usage as the context popover draws it: deferred and empty categories left out. */
+export function contextView(raw: unknown): ContextView | null {
+  const u = raw as { totalTokens?: unknown; maxTokens?: unknown; categories?: unknown } | null;
+  const max = Number(u?.maxTokens);
+  if (!u || !(max > 0)) return null;
+  const used = Number(u.totalTokens);
+  const rows = (Array.isArray(u.categories) ? u.categories : [])
+    .filter((r: any) => r && r.kind !== 'deferred' && Number(r.tokens) > 0)
+    .map((r: any) => ({ label: String(r.name ?? ''), tokens: Number(r.tokens), kind: r.kind === 'buffer' ? 'reserved' as const : r.kind === 'free' ? 'free' as const : 'used' as const }));
+  return { used: Number.isFinite(used) ? used : 0, max, rows };
+}
+
+const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+/** An effort level from the UI: one of the SDK's names, or null for the model's default. Anything else throws. */
+export function cleanEffort(v: unknown): string | null {
+  if (v === null || v === undefined || v === '' || v === 'default') return null;
+  if (typeof v === 'string' && EFFORTS.has(v)) return v;
+  throw new Error('That is not an effort level');
+}
 
 export interface ClaudeChatOptions extends ChatHooks {
   sessionId: string;
@@ -249,8 +274,11 @@ export function startClaudeChat(o: ClaudeChatOptions): ChatConnection {
     interrupt: () => q.interrupt?.() ?? Promise.resolve(),
     setPermissionMode: (mode) => q.setPermissionMode?.(TO_SDK_MODE[mode]) ?? Promise.resolve(),
     setModel: (model) => q.setModel?.(model ?? undefined) ?? Promise.resolve(),
-    listModels: async () => ((await q.supportedModels?.()) ?? []).map((x) => ({ id: x.value, label: x.displayName ?? x.value })),
-    readContext: () => q.getContextUsage?.({ detail: 'summary' }) ?? Promise.resolve(null),
+    setEffort: (effort) => q.applyFlagSettings?.({ effortLevel: effort ?? undefined }) ?? Promise.resolve(),
+    listModels: async () => ((await q.supportedModels?.()) ?? []).map((x) => ({
+      id: x.value, label: x.displayName ?? x.value, efforts: x.supportsEffort ? (x.supportedEffortLevels ?? []).filter((e) => EFFORTS.has(e)) : [],
+    })),
+    readContext: async () => contextView(await q.getContextUsage?.({ detail: 'full' })),
     close() { inbox.end(); abort.abort(); },
   };
 }

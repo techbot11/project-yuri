@@ -399,13 +399,35 @@ export class IdeService {
     if (s.adapterId === 'opencode') await this.d.opencode.interrupt(s.resumeId ?? '');
     else await this.d.host.request('chat.interrupt', { sessionId: id });
   }
-  async models(id: string): Promise<{ id: string; label: string }[]> {
+  async models(id: string): Promise<{ id: string; label: string; efforts?: string[] }[]> {
     const s = this.session(id);
     if (!s) return [];
     return s.adapterId === 'opencode' ? this.d.opencode.listModels() : this.d.host.request('chat.models', { sessionId: id });
   }
   setPermissionMode(id: string, value: IdePermissionMode): Promise<unknown> { return this.d.host.request('chat.setPermissionMode', { sessionId: id, value }); }
-  setModel(id: string, value: string | null): Promise<unknown> { return this.d.host.request('chat.setModel', { sessionId: id, value }); }
+  async setModel(id: string, value: string | null): Promise<unknown> {
+    const r = await this.d.host.request('chat.setModel', { sessionId: id, value });
+    this.rememberChatDefault(id, { model: value ?? undefined });
+    return r;
+  }
+  /** Claude chat only (opencode carries effort in its model variants). */
+  async setEffort(id: string, value: string | null): Promise<unknown> {
+    if (this.session(id)?.adapterId !== 'claude') throw new IdeError('bad_request', 'Effort is set per model in opencode');
+    const r = await this.d.host.request('chat.setEffort', { sessionId: id, value });
+    this.rememberChatDefault(id, { effort: value ?? undefined });
+    return r;
+  }
+  /** A model or effort picked in a chat becomes the default for that agent's next chats (as in the reference). */
+  private rememberChatDefault(id: string, patch: { model?: string; effort?: string }): void {
+    const s = this.session(id);
+    if (!s || s.adapterId === 'plain') return;
+    const all = this.d.store.settings().chatDefaults ?? {};
+    this.d.store.updateSettings({ chatDefaults: { ...all, [s.adapterId]: { ...(all[s.adapterId] ?? {}), ...patch } } });
+    this.changed();
+  }
+  async context(id: string): Promise<unknown> {
+    return this.session(id)?.adapterId === 'claude' ? this.d.host.request('chat.context', { sessionId: id }) : null;
+  }
   host(): HostClient { return this.d.host; }
 
   /** What a newly subscribed window needs to draw the session: terminal replay or chat items. */

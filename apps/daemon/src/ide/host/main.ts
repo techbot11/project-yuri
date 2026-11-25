@@ -110,6 +110,7 @@ async function main(): Promise<void> {
     'chat.respond': (a: { id: string; answer: ApprovalAnswer }) => chats.respond(a.id, a.answer),
     'chat.setPermissionMode': (a: { sessionId: string; value: IdePermissionMode }) => chats.connection(a.sessionId)?.setPermissionMode(a.value) ?? null,
     'chat.setModel': (a: { sessionId: string; value: string | null }) => chats.connection(a.sessionId)?.setModel(a.value) ?? null,
+    'chat.setEffort': (a: { sessionId: string; value: string | null }) => chats.connection(a.sessionId)?.setEffort(a.value) ?? null,
     'chat.models': (a: { sessionId: string }) => chats.connection(a.sessionId)?.listModels() ?? [],
     'chat.context': (a: { sessionId: string }) => chats.connection(a.sessionId)?.readContext() ?? null,
     'chat.items': (a: { sessionId: string }) => ({ items: chats.items(a.sessionId), queue: chats.queued(a.sessionId) }),

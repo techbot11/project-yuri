@@ -116,10 +116,46 @@ function ApprovalCard({ request, adapter }: { request: IdeApprovalRequest; adapt
   )
 }
 
+const EFFORT_LABEL: Record<string, string> = { low: 'Low effort', medium: 'Medium effort', high: 'High effort', xhigh: 'Extra-high effort', max: 'Max effort' }
+interface ContextView { used: number; max: number; rows: { label: string; tokens: number; kind: 'used' | 'reserved' | 'free' }[] }
+const kTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n))
+
+function ContextPopover({ view, onClose }: { view: ContextView | 'loading' | 'none'; onClose(): void }) {
+  return (
+    <div className="ide-context-pop" role="dialog" aria-label="Context window" onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
+      {view === 'loading' && <div className="ide-empty">Reading…</div>}
+      {view === 'none' && <div className="ide-empty">The agent hasn't reported its context yet. Send a message first.</div>}
+      {typeof view === 'object' && (
+        <>
+          <div className="ide-context-head">{kTokens(view.used)} of {kTokens(view.max)} tokens · {Math.round((view.used / view.max) * 100)}%</div>
+          <div className="ide-context-bar" aria-hidden>
+            {view.rows.filter((r) => r.kind !== 'free').map((r) => <span key={r.label} data-kind={r.kind} style={{ width: `${(r.tokens / view.max) * 100}%` }} />)}
+          </div>
+          <ul className="ide-context-rows">
+            {view.rows.map((r) => <li key={r.label} data-kind={r.kind}><span>{r.label}</span><span>{kTokens(r.tokens)}</span></li>)}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Composer({ session, working, queue }: { session: IdeSession; working: boolean; queue: { id: string; text: string }[] }) {
   const [text, setText] = useState('')
-  const [models, setModels] = useState<{ id: string; label: string }[] | null>(null)
+  const [models, setModels] = useState<{ id: string; label: string; efforts?: string[] }[] | null>(null)
+  const [model, setModel] = useState('')
+  const [effort, setEffort] = useState('')
+  const [context, setContext] = useState<ContextView | null | 'loading' | 'none'>(null)
   const isClaude = session.adapterId === 'claude'
+  const loadModels = () => { if (!models) void ideRequest<{ id: string; label: string; efforts?: string[] }[]>('ide_chat_models', { sessionId: session.id }).then(setModels, () => setModels([])) }
+  useEffect(() => { if (isClaude) loadModels() }, [isClaude])   // eslint-disable-line react-hooks/exhaustive-deps
+  // The efforts the chosen model offers (the default model is the first the SDK lists, as in its own picker).
+  const efforts = (models?.find((m) => m.id === model) ?? (model ? null : models?.[0]))?.efforts ?? []
+  const openContext = () => {
+    if (context) { setContext(null); return }
+    setContext('loading')
+    void ideRequest<ContextView | null>('ide_chat_context', { sessionId: session.id }).then((c) => setContext(c ?? 'none'), () => setContext('none'))
+  }
 
   const submit = () => {
     const t = text.trim()
@@ -159,11 +195,23 @@ function Composer({ session, working, queue }: { session: IdeSession; working: b
             {MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         )}
-        <select aria-label="Model" defaultValue="" onFocus={() => { if (!models) void ideRequest<{ id: string; label: string }[]>('ide_chat_models', { sessionId: session.id }).then(setModels, () => setModels([])) }}
-          onChange={(e) => void ideRequest('ide_chat_set_model', { sessionId: session.id, value: e.target.value || null }).catch(() => {})}>
+        <select aria-label="Model" value={model} onFocus={loadModels}
+          onChange={(e) => { setModel(e.target.value); setEffort(''); void ideRequest('ide_chat_set_model', { sessionId: session.id, value: e.target.value || null }).catch(() => {}) }}>
           <option value="">Default model</option>
           {(models ?? []).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
+        {isClaude && efforts.length > 0 && (
+          <select aria-label="Effort" value={effort} onChange={(e) => { setEffort(e.target.value); void ideRequest('ide_chat_set_effort', { sessionId: session.id, value: e.target.value || null }).catch(() => {}) }}>
+            <option value="">Default effort</option>
+            {efforts.map((x) => <option key={x} value={x}>{EFFORT_LABEL[x] ?? x}</option>)}
+          </select>
+        )}
+        {isClaude && (
+          <span className="ide-context-wrap">
+            <button type="button" className="btn ide-context-btn" aria-expanded={!!context} onClick={openContext} title="What fills the context window">Context</button>
+            {context && <ContextPopover view={context} onClose={() => setContext(null)} />}
+          </span>
+        )}
         <span className="ide-composer-spacer" />
         {working && <button type="button" className="btn" onClick={() => void ideRequest('ide_chat_interrupt', { sessionId: session.id }).catch(() => {})}>Stop</button>}
         <button type="button" className="btn" disabled={!text.trim()} onClick={submit}>{working && isClaude ? 'Queue' : 'Send'}</button>

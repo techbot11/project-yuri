@@ -178,3 +178,45 @@ describe('chat retract', () => {
     expect(chatItems(events).some((i) => i.removed)).toBe(false);
   });
 });
+
+describe('chat effort and context', () => {
+  it('sets effort through the SDK flag settings and maps the context usage', async () => {
+    const { mgr } = setup();
+    await tick();
+    const q: any = (mgr.connection('s1') as any);
+    expect(q).toBeTruthy();
+    const { contextView, cleanEffort } = await import('../agents/claude-chat');
+    expect(contextView({ totalTokens: 50_000, maxTokens: 200_000, categories: [
+      { name: 'System prompt', tokens: 3_000, kind: 'system' }, { name: 'Messages', tokens: 47_000, kind: 'messages' },
+      { name: 'Deferred tools', tokens: 900, kind: 'deferred' }, { name: 'Autocompact buffer', tokens: 30_000, kind: 'buffer' },
+      { name: 'Free space', tokens: 120_000, kind: 'free' }, { name: 'Empty', tokens: 0, kind: 'x' },
+    ] })).toEqual({ used: 50_000, max: 200_000, rows: [
+      { label: 'System prompt', tokens: 3_000, kind: 'used' }, { label: 'Messages', tokens: 47_000, kind: 'used' },
+      { label: 'Autocompact buffer', tokens: 30_000, kind: 'reserved' }, { label: 'Free space', tokens: 120_000, kind: 'free' },
+    ] });
+    expect(contextView(null)).toBeNull();
+    expect(contextView({ maxTokens: 0 })).toBeNull();
+    expect(contextView({ maxTokens: 10, totalTokens: 'x', categories: 'nope' })).toEqual({ used: 0, max: 10, rows: [] });
+    expect(cleanEffort('high')).toBe('high');
+    expect(cleanEffort('')).toBeNull();
+    expect(cleanEffort(null)).toBeNull();
+    expect(() => cleanEffort('--dangerous')).toThrow(/effort/);
+  });
+
+  it('setEffort reaches applyFlagSettings and models carry their efforts', async () => {
+    const fq = fakeQuery();
+    const applied: unknown[] = [];
+    const query: QueryFn = (a) => {
+      const it: any = fq.query(a);
+      it.applyFlagSettings = async (s: unknown) => { applied.push(s); };
+      it.supportedModels = async () => [{ value: 'opus', displayName: 'Opus', supportsEffort: true, supportedEffortLevels: ['low', 'high'] }, { value: 'haiku', displayName: 'Haiku' }];
+      return it;
+    };
+    const conn = startClaudeChat({ onItem() {}, onResumeId() {}, onTurnEnd() {}, requestApproval: async () => ({ behavior: 'deny', message: '' }),
+      sessionId: 's1', cwd: '/tmp', permissionMode: 'ask', env: {}, pluginDir: '/p', claudePath: '/c', query });
+    await conn.setEffort('high');
+    await conn.setEffort(null);
+    expect(applied).toEqual([{ effortLevel: 'high' }, { effortLevel: undefined }]);
+    expect(await conn.listModels()).toEqual([{ id: 'opus', label: 'Opus', efforts: ['low', 'high'] }, { id: 'haiku', label: 'Haiku', efforts: [] }]);
+  });
+});
