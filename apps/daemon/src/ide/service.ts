@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdeHistoryEntry, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
 import { claudeTranscriptPath, listClaudeHistory, readClaudeTitle } from './history';
+import { claudeUsage, limitsFromSdk, opencodeMessagesUsage, type ClaudeUsage, type UsageLimits } from './usage';
 import type { IdeStore } from '@yuri/memory-engine';
 import type { ApprovalAnswer } from './agents/claude-chat';
 import { resolveUnixShell, type IdeAdapterRegistry, type RoleArgs } from './agents/core';
@@ -512,6 +513,22 @@ export class IdeService {
     const f = claudeTranscriptPath(p.path, resumeId, home);
     if (!f) throw new IdeError('not_found', 'That conversation is gone');
     return f;
+  }
+
+  /** Usage for the Usage view: Claude tokens from transcripts plus plan limits; opencode as its messages report it. */
+  async usage(home?: string): Promise<{ claude: ClaudeUsage & { limits: UsageLimits | null }; opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null }> {
+    const [claude, rawLimits] = await Promise.all([
+      claudeUsage(home),
+      this.d.host.request('usage.limits', { claudePath: this.d.claudePath(), env: ideChildEnv(process.env, {}) }).catch(() => null),
+    ]);
+    const ocSessions = this.state().sessions.filter((s) => s.adapterId === 'opencode' && s.resumeId);
+    let opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null = null;
+    if (ocSessions.length && (await this.d.opencode.available().catch(() => false))) {
+      const rows = await Promise.all(ocSessions.map(async (s) => ({ sessionId: s.id, name: s.name, ...opencodeMessagesUsage(await this.d.opencode.rawMessages(s.resumeId!).catch(() => [])) })));
+      const costs = rows.map((r) => r.costUsd).filter((c): c is number => c !== null);
+      opencode = { sessions: rows, totalCostUsd: costs.length ? costs.reduce((a, b) => a + b, 0) : null };
+    }
+    return { claude: { ...claude, limits: limitsFromSdk(rawLimits) }, opencode };
   }
 
   /** Keeps the names of Claude sessions the user has not named in step with Claude's own titles. */

@@ -122,6 +122,13 @@ export class OpencodeIdeAdapter {
     return out;
   }
 
+  /** A session's messages, raw (usage is summed from them by the caller). */
+  async rawMessages(resumeId: string): Promise<unknown[]> {
+    const c = await this.client();
+    const res: any = await c.message.list({ sessionID: resumeId, limit: 1000, order: 'desc' }).catch(() => null);
+    return Array.isArray(res?.data) ? res.data : [];
+  }
+
   /** The opencode sessions the IDE owns (opencode id → IDE session id). */
   owns(map: ReadonlyMap<string, string>): void { this.owned = new Map(map); }
   ownedIds(): ReadonlySet<string> { return new Set(this.owned.keys()); }

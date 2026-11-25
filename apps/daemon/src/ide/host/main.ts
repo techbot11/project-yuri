@@ -6,6 +6,7 @@
 
 import type { IdeApprovalRequest, IdePermissionMode, IdeSessionStatus } from '@yuri/shared-types';
 import { startClaudeChat, type ApprovalAnswer, type ChatHooks, type ClaudeChatOptions, type QueryFn } from '../agents/claude-chat';
+import os from 'node:os';
 import { idePaths } from '../paths';
 import { ChatManager } from './chat-manager';
 import { ControlGrants, startControlServer } from './control-server';
@@ -69,6 +70,18 @@ async function main(): Promise<void> {
       // Fire and forget: delivery can wait minutes for a turn to end.
       void ptys.deliverMessage(a.sessionId, a.text, a.mode === 'first' ? 'first' : 'settled', status);
       return null;
+    },
+    // Claude plan limits through the SDK's usage call: a session with a prompt that never comes, so no model call.
+    'usage.limits': async (a: { claudePath: string; env: NodeJS.ProcessEnv }) => {
+      const query = await loadSdk();
+      const abort = new AbortController();
+      async function* silent(): AsyncGenerator<never> { await new Promise<void>((r) => abort.signal.addEventListener('abort', () => r())); }
+      const session: any = query({ prompt: silent(), options: { cwd: os.homedir(), abortController: abort, pathToClaudeCodeExecutable: a.claudePath, persistSession: false, env: a.env } });
+      const timer = setTimeout(() => abort.abort(), 30_000);
+      try {
+        const fn = session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+        return typeof fn === 'function' ? await fn.call(session, { skipBehaviors: true }) : null;
+      } catch { return null; } finally { clearTimeout(timer); abort.abort(); try { session.close?.(); } catch { /* closed */ } }
     },
     'control.grant': (a: { sessionId: string; tokenHash: string }) => { grants.grant(a.sessionId, a.tokenHash); return null; },
     'control.revoke': (a: { sessionId: string }) => { grants.revoke(a.sessionId); return null; },

@@ -6,11 +6,13 @@
 // UI → daemon:
 //   ide_history_list {projectId, query?} → IdeHistoryEntry[] · ide_history_resume {projectId, adapterId, resumeId, view?, title?} → IdeSession
 //   ide_history_trash_target {projectId, resumeId} → path (main moves it to the Trash)
+//   ide_plans_list → IdePlanEntry[] · ide_plans_read {name} → markdown · ide_usage → {claude, opencode}
 
+import { listPlans, readPlan } from './plans';
 import { IdeError, type IdeService } from './service';
 
 export const EXTRAS_TYPES: ReadonlySet<string> = new Set([
-  'ide_history_list', 'ide_history_resume', 'ide_history_trash_target',
+  'ide_history_list', 'ide_history_resume', 'ide_history_trash_target', 'ide_plans_list', 'ide_plans_read', 'ide_usage',
 ]);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -26,6 +28,9 @@ export async function extrasRequest(svc: IdeService, p: any): Promise<unknown> {
       });
     }
     case 'ide_history_trash_target': return { path: svc.historyTrashTarget(str(p.projectId), str(p.resumeId)) };
+    case 'ide_plans_list': return listPlans();
+    case 'ide_plans_read': return readPlan(str(p.name)).catch(() => { throw new IdeError('not_found', 'That plan is gone'); });
+    case 'ide_usage': return svc.usage();
     default: throw new IdeError('bad_request', `Unknown request ${String(p.type)}`);
   }
 }
