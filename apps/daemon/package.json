@@ -28,7 +28,9 @@
     "@yuri/vision-engine": "workspace:*",
     "@yuri/voice-engine": "workspace:*",
     "better-sqlite3": "^12.11.1",
+    "ignore": "7.0.5",
     "node-pty": "1.1.0",
+    "vscode-jsonrpc": "8.2.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {
