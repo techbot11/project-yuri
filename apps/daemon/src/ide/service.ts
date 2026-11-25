@@ -20,6 +20,8 @@ import type { HostEvent } from './host/protocol';
 import { newApprovalId } from './host/chat-manager';
 import type { IdeEditor } from './editor';
 import type { ControlDispatcher } from './control/dispatch';
+import type { TeamOrchestrator } from './team/orchestrator';
+import { seedTaskRoles } from './team/roles';
 import { addWorktree, listWorktrees, pruneWorktrees, removeWorktree } from './git/worktree';
 import { prepareSetupCommand, runCleanupScript } from './git/worktree-setup';
 
@@ -40,6 +42,8 @@ export class IdeService {
   editor: IdeEditor | null = null;
   /** Runs the agent control tools for calls the host forwards; set by boot. */
   control: ControlDispatcher | null = null;
+  /** Team mode (tasks, members, gates); set by boot. */
+  team: TeamOrchestrator | null = null;
   private readonly exits = new Map<string, number | null>();
 
   constructor(private readonly d: {
@@ -70,7 +74,12 @@ export class IdeService {
     this.syncOpencodeOwned();
   }
 
-  state(): IdeState { return this.d.store.state(); }
+  /** The store's state, with the built-in team roles seeded into the role library. */
+  state(): IdeState {
+    const st = this.d.store.state();
+    return { ...st, settings: { ...st.settings, taskRoles: seedTaskRoles(st.settings.taskRoles) } };
+  }
+  hasAdapter(id: IdeAdapterId): boolean { return !!this.d.adapters.get(id); }
   statuses(): Record<string, IdeSessionStatus> { return Object.fromEntries(this.status_); }
 
   // ── projects & groups ──
@@ -414,6 +423,7 @@ export class IdeService {
         break;
       case 'pty_exit': this.exits.set(e.sessionId, e.code); this.d.broadcast({ type: 'ide_session_exit', sessionId: e.sessionId, code: e.code }); this.setStatus(e.sessionId, null); break;
       case 'control_call': void this.runControlCall(e); break;
+      case 'hook': this.team?.onHook(e); break;
     }
   }
 
@@ -433,8 +443,9 @@ export class IdeService {
 
   /** The host came back (or the daemon restarted): re-raise its pending approvals with the same ids. */
   async onHostReconnect(): Promise<void> {
-    const snap = await this.d.host.request<{ approvals: Parameters<IdeApprovals['raise']>[0][]; status: Record<string, IdeSessionStatus> }>('snapshot').catch(() => null);
+    const snap = await this.d.host.request<{ sessions: { id: string }[]; approvals: Parameters<IdeApprovals['raise']>[0][]; status: Record<string, IdeSessionStatus> }>('snapshot').catch(() => null);
     if (!snap) return;
+    this.team?.reconcile(new Set((snap.sessions ?? []).map((x) => x.id)));
     for (const r of snap.approvals) this.approvals.raise(r, { kind: 'host' });
     for (const [id, st] of Object.entries(snap.status)) this.setStatus(id, st);
     this.changed();

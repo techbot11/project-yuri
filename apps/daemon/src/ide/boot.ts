@@ -15,6 +15,9 @@ import { claudeAdapter } from './agents/claude-launcher';
 import { IdeAdapterRegistry, plainAdapter } from './agents/core';
 import { OpencodeIdeAdapter, opencodeAdapter } from './agents/opencode';
 import { ControlDispatcher } from './control/dispatch';
+import { TaskLog } from './team/log';
+import { TeamOrchestrator } from './team/orchestrator';
+import { buildTeamTools } from './team/team-tools';
 import { HostClient } from './host-client';
 import { IdeEditor } from './editor';
 import { ensureHost } from './host-runtime';
@@ -86,7 +89,10 @@ export async function startIde(d: {
       control: { proxy: controlProxy, sock: paths.controlSock, promptsDir: path.join(paths.tasksDir, 'prompts') },
       ...(d.notify ? { notify: d.notify } : {}),
     });
-    service.control = new ControlDispatcher(service, [], d.log);
+    // Team mode: the coordination log streams each message to every window as it is written.
+    const team = new TeamOrchestrator({ svc: service, log: new TaskLog(paths.tasksDir, (message) => d.broadcast({ type: 'ide_task_message', message })) });
+    service.team = team;
+    service.control = new ControlDispatcher(service, buildTeamTools(team), d.log);
     const editor = new IdeEditor({
       root: (id) => service?.state().projects.find((p) => p.id === id)?.path ?? null,
       broadcast: d.broadcast, lspDir: paths.lspDir,
@@ -97,7 +103,7 @@ export async function startIde(d: {
     const svc = service;
     // Worktrees made or removed outside Yuri (a terminal, another app) show up / go away. Read-only git.
     void svc.syncWorktrees(null).catch((e) => d.log(`ide: worktree sync failed: ${(e as Error).message}`));
-    return { ok: true, service: svc, stop: () => { editor.dispose(); svc.dispose(); opencode.stop(); host.close(); } };
+    return { ok: true, service: svc, stop: () => { editor.dispose(); team.dispose(); svc.dispose(); opencode.stop(); host.close(); } };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
