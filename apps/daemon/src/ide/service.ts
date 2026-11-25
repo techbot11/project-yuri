@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdeHistoryEntry, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
 import { claudeTranscriptPath, listClaudeHistory, readClaudeTitle } from './history';
+import { idleSessionsToArchive } from './archive';
 import { claudeUsage, limitsFromSdk, opencodeMessagesUsage, type ClaudeUsage, type UsageLimits } from './usage';
 import type { IdeStore } from '@yuri/memory-engine';
 import type { ApprovalAnswer } from './agents/claude-chat';
@@ -52,6 +53,7 @@ export class IdeService {
   private readonly titleSeen = new Map<string, number>();
   private titleTimer: NodeJS.Timeout | null = null;
   private titleBusy = false;
+  private archiveTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly d: {
     store: IdeStore;
@@ -531,11 +533,28 @@ export class IdeService {
     return { claude: { ...claude, limits: limitsFromSdk(rawLimits) }, opencode };
   }
 
+  /** Archives sessions idle for 5 days (when the user has auto-archive on); returns the ids archived. */
+  async sweepIdleSessions(now = Date.now()): Promise<string[]> {
+    if (!this.d.store.settings().autoArchive) return [];
+    const live = await this.liveIds().catch(() => null);
+    if (!live) return [];
+    const ids = idleSessionsToArchive(this.state(), live, now);
+    const all = new Set(ids);
+    for (const id of ids) for (const c of this.state().sessions) if (c.parentSessionId === id && !c.archivedAt) all.add(c.id);
+    for (const id of all) { await this.stopSession(id).catch(() => {}); this.d.store.archiveSession(id, now); }
+    if (all.size) this.changed();
+    return [...all];
+  }
+
   /** Keeps the names of Claude sessions the user has not named in step with Claude's own titles. */
   startTitleSync(intervalMs = 5_000, home?: string): void {
     if (this.titleTimer) return;
     this.titleTimer = setInterval(() => { void this.syncTitles(home); }, intervalMs);
     this.titleTimer.unref?.();
+    // Auto-archive: once at start, then hourly.
+    void this.sweepIdleSessions();
+    this.archiveTimer = setInterval(() => { void this.sweepIdleSessions(); }, 60 * 60_000);
+    this.archiveTimer.unref?.();
   }
 
   async syncTitles(home?: string): Promise<void> {
@@ -562,6 +581,8 @@ export class IdeService {
     this.stateTimer = null;
     if (this.titleTimer) clearInterval(this.titleTimer);
     this.titleTimer = null;
+    if (this.archiveTimer) clearInterval(this.archiveTimer);
+    this.archiveTimer = null;
   }
 
   /** Debounced full-state broadcast. */

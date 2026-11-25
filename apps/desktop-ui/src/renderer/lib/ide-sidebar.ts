@@ -53,5 +53,6 @@ export function sidebarModel(state: IdeState, status: Record<string, IdeSessionS
 type IdeBridge = {
   pickFolder?(): Promise<string | null>; pickFile?(): Promise<string | null>; pickFiles?(): Promise<string[]>; reveal?(p: string): Promise<void>
   trash?(p: string): Promise<{ ok: boolean; error?: string }>; pathForFile?(f: File): string
+  keepAwake?(on: boolean): void; badge?(n: number): void; zoom?(factor: number): void; notify?(title: string, body: string): void
 }
 export const ideNative = (): IdeBridge => ((window as unknown as { yuri?: { ide?: IdeBridge } }).yuri?.ide ?? {})

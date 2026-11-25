@@ -11,8 +11,15 @@ import QuickOpen from './QuickOpen'
 import GitPanel from './GitPanel'
 import { RunScriptPalette, TerminalDock } from './TerminalPanel'
 import { useFocusProjectId } from './FilesView'
-import { useIdeWorkspace } from '../../stores/ideWorkspace'
-import { NewTaskDialog } from './team/NewTaskDialog'
+import { useIdeWorkspace, workspaceTabs } from '../../stores/ideWorkspace'
+import { NewTaskDialog, RoleLibrary } from './team/NewTaskDialog'
+import ShortcutsDialog from './extras/ShortcutsDialog'
+import SettingsDialog from './extras/SettingsDialog'
+import { digitOf, matchHotkey, resolveHotkeys } from '../../lib/ide-hotkeys'
+import { anyWorking, badgeCount, notifyFor } from '../../lib/ide-notify'
+import { ideNative, sidebarModel } from '../../lib/ide-sidebar'
+import { ideRequest } from '../../lib/ide-messages'
+import type { IdeSessionStatus } from '../../lib/ide-types'
 import HistoryDialog from './extras/HistoryDialog'
 import UsageDialog from './extras/UsageDialog'
 import ExtensionsDialog from './extras/ExtensionsDialog'
@@ -42,26 +49,72 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
   const [scripts, setScripts] = useState(false)
   const dock = useIdeWorkspace((s) => s.terminalDock)
   const setDock = useIdeWorkspace((s) => s.setTerminalDock)
-  const [dialog, setDialog] = useState<'history' | 'usage' | 'extensions' | null>(null)
+  const [dialog, setDialog] = useState<'history' | 'usage' | 'extensions' | 'settings' | 'shortcuts' | 'roles' | null>(null)
+  const [layout, setLayout] = useState<{ zen: boolean; left: boolean; right: boolean }>(() => {
+    try { return { zen: false, left: true, right: true, ...JSON.parse(localStorage.getItem('yuri_ide_layout_chrome') ?? '{}') } } catch { return { zen: false, left: true, right: true } }
+  })
+  const setLayoutSaved = (next: typeof layout) => { setLayout(next); try { localStorage.setItem('yuri_ide_layout_chrome', JSON.stringify(next)) } catch { /* storage off */ } }
+  useIdeChrome()
   const [moreOpen, setMoreOpen] = useState(false)
   const newTaskFor = useIdeStore((s) => s.newTaskFor)
   const setNewTaskFor = useIdeStore((s) => s.setNewTaskFor)
 
-  // ⌘P quick open, ⌘⇧F search in files (the reference's keys); ⌃` toggles the terminal panel.
+  // Every IDE shortcut (lib/ide-hotkeys.ts; the user's overrides from settings). ⌘⇧Y belongs to the Dashboard.
+  const hotkeyOverrides = useIdeStore((s) => s.state?.settings.hotkeys)
   useEffect(() => {
+    const { bindings } = resolveHotkeys(hotkeyOverrides ?? {})
+    const ws = () => useIdeWorkspace.getState()
+    const st = () => useIdeStore.getState()
+    const zoomBy = (d: number | null) => {
+      const z = d === null ? 1 : Math.min(2, Math.max(0.5, Math.round(((st().state?.settings.zoom ?? 1) + d) * 10) / 10))
+      void ideRequest('ide_settings_update', { patch: { zoom: z } }).catch(() => {})
+    }
+    const orderedSessions = () => {
+      const s = st()
+      return s.state ? sidebarModel(s.state, s.status, s.approvals).flatMap((g) => g.projects.flatMap((p) => [...p.sessions, ...p.worktrees.flatMap((w) => w.sessions)])).map((x) => x.session) : []
+    }
+    const roots = () => (st().state?.projects ?? []).filter((p) => !p.parentProjectId).sort((a, b) => a.order - b.order)
+    const focusProject = (id: string | undefined) => { if (id) void ideRequest('ide_settings_update', { patch: { activeProjectId: id } }).catch(() => {}) }
+    const actions: Record<string, (e: KeyboardEvent) => void> = {
+      projectByIndex: (e) => { const n = digitOf(e); focusProject(n ? roots()[n - 1]?.id : undefined) },
+      sessionByIndex: (e) => { const n = digitOf(e); const s = n ? orderedSessions()[n - 1] : undefined; if (s) { st().setActiveSession(s.id); ws().open({ kind: 'session', sessionId: s.id }) } },
+      nextTab: () => workspaceTabs.next(),
+      prevTab: () => workspaceTabs.prev(),
+      nextProject: () => { const r = roots(); const i = r.findIndex((p) => p.id === focusProjectId); focusProject(r[(i + 1) % Math.max(1, r.length)]?.id) },
+      prevProject: () => { const r = roots(); const i = r.findIndex((p) => p.id === focusProjectId); focusProject(r[(i - 1 + r.length) % Math.max(1, r.length)]?.id) },
+      newSession: () => { if (focusProjectId) window.dispatchEvent(new CustomEvent('yuri-ide-new-session', { detail: focusProjectId })) },
+      newTask: () => { if (focusProjectId) st().setNewTaskFor(focusProjectId) },
+      newTerminal: () => { if (focusProjectId) void ideRequest<{ id: string }>('ide_terminals_create', { projectId: focusProjectId }).then((t) => ws().showTerminal(focusProjectId, t.id)).catch(() => {}) },
+      toggleTerminal: () => ws().setTerminalDock(!ws().terminalDock),
+      closeTab: () => workspaceTabs.close(),
+      archiveSession: () => { const id = st().activeSessionId; if (id) void ideRequest('ide_sessions_archive', { id }).catch(() => {}) },
+      pinSession: () => { const s = st().state?.sessions.find((x) => x.id === st().activeSessionId); if (s) void ideRequest('ide_sessions_set_pinned', { id: s.id, pinned: !s.pinned }).catch(() => {}) },
+      runScript: () => setScripts(true),
+      quickOpen: () => { if (focusProjectId) setQuickOpen(focusProjectId) },
+      searchFiles: () => ws().focusSearch(),
+      zenMode: () => setLayoutSaved({ ...layout, zen: !layout.zen }),
+      toggleLeftSidebar: () => setLayoutSaved({ ...layout, left: !layout.left }),
+      toggleRightSidebar: () => setLayoutSaved({ ...layout, right: !layout.right }),
+      zoomIn: () => zoomBy(0.1),
+      zoomOut: () => zoomBy(-0.1),
+      zoomReset: () => zoomBy(null),
+      shortcuts: () => setDialog('shortcuts'),
+      settings: () => setDialog('settings'),
+      history: () => setDialog('history'),
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && !e.metaKey && e.key === '`') { e.preventDefault(); useIdeWorkspace.getState().setTerminalDock(!useIdeWorkspace.getState().terminalDock); return }
-      if (!e.metaKey || e.altKey || e.ctrlKey) return
-      const k = e.key.toLowerCase()
-      if (k === 'p' && !e.shiftKey && focusProjectId) { e.preventDefault(); setQuickOpen(focusProjectId) }
-      else if (k === 'f' && e.shiftKey) { e.preventDefault(); useIdeWorkspace.getState().focusSearch() }
+      if (e.defaultPrevented) return
+      for (const [id, run] of Object.entries(actions)) {
+        const b = bindings[id]
+        if (b && matchHotkey(e, b)) { e.preventDefault(); e.stopPropagation(); run(e); return }
+      }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [focusProjectId])
+  }, [focusProjectId, hotkeyOverrides, layout])   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="ide">
+    <div className="ide" data-zen={layout.zen ? '' : undefined} data-left-hidden={!layout.left ? '' : undefined} data-right-hidden={!layout.right ? '' : undefined}>
       <header className="ide-titlebar">
         <span className="ide-title">Yuri IDE{session ? <span className="ide-title-session"> · {session.name}</span> : null}</span>
         <button type="button" className="ide-back" onClick={() => focusProjectId && setNewTaskFor(focusProjectId)} disabled={!focusProjectId} title="Start a team of agents on one piece of work">New Task…</button>
@@ -74,6 +127,10 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
               <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); useIdeWorkspace.getState().open({ kind: 'plans' }) }}>Plans</button>
               <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setDialog('usage') }}>Usage…</button>
               <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setDialog('extensions') }}>Extensions…</button>
+              <hr />
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setLayoutSaved({ ...layout, zen: !layout.zen }) }}>{layout.zen ? 'Leave zen mode' : 'Zen mode'}</button>
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setDialog('shortcuts') }}>Keyboard shortcuts</button>
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setDialog('settings') }}>Settings…</button>
             </div>
           )}
         </span>
@@ -98,9 +155,55 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
       {dialog === 'history' && <HistoryDialog projectId={focusProjectId} onClose={() => setDialog(null)} />}
       {dialog === 'usage' && <UsageDialog onClose={() => setDialog(null)} />}
       {dialog === 'extensions' && <ExtensionsDialog projectId={focusProjectId} onClose={() => setDialog(null)} />}
+      {dialog === 'shortcuts' && <ShortcutsDialog onClose={() => setDialog(null)} />}
+      {dialog === 'roles' && <RoleLibrary onClose={() => setDialog(null)} />}
+      {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} onShortcuts={() => setDialog('shortcuts')} onRoles={() => setDialog('roles')} />}
       <IdeAvatar displayState={displayState} working={workingCount > 0} needsYou={needs > 0} onToggleConnection={onToggleConnection} onSendText={onSendText} />
     </div>
   )
+}
+
+/**
+ * The OS side of the IDE while it is on screen: window zoom, keeping the Mac awake while sessions work, the Dock
+ * badge, and desktop notifications when a session finishes or needs the user (not for the one in view).
+ */
+function useIdeChrome(): void {
+  const zoom = useIdeStore((s) => s.state?.settings.zoom ?? 1)
+  const settings = useIdeStore((s) => s.state?.settings)
+  const status = useIdeStore((s) => s.status)
+  const approvals = useIdeStore((s) => s.approvals)
+  const state = useIdeStore((s) => s.state)
+  const prev = useRef<Record<string, IdeSessionStatus>>({})
+  const seenApprovals = useRef(new Set<string>())
+
+  useEffect(() => { ideNative().zoom?.(zoom); return () => ideNative().zoom?.(1) }, [zoom])
+  const working = anyWorking(status) && settings?.keepAwake !== false
+  useEffect(() => { ideNative().keepAwake?.(working) }, [working])
+  useEffect(() => () => ideNative().keepAwake?.(false), [])
+  const badge = badgeCount(state, status, approvals.map((a) => a.sessionId))
+  useEffect(() => { ideNative().badge?.(badge); return () => ideNative().badge?.(0) }, [badge])
+
+  useEffect(() => {
+    const s = useIdeStore.getState()
+    const name = (id: string) => s.state?.sessions.find((x) => x.id === id)?.name ?? 'A session'
+    const focused = document.hasFocus()
+    for (const id of new Set([...Object.keys(prev.current), ...Object.keys(status)])) {
+      const kind = notifyFor(prev.current[id], status[id], { focused, viewing: s.activeSessionId === id })
+      if (kind === 'done' && settings?.notifyDone !== false) ideNative().notify?.(name(id), 'Finished its turn.')
+      if (kind === 'needs-you' && settings?.notifyNeedsYou !== false) ideNative().notify?.(name(id), 'Needs you.')
+    }
+    prev.current = status
+  }, [status])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const s = useIdeStore.getState()
+    for (const a of approvals) {
+      if (seenApprovals.current.has(a.id)) continue
+      seenApprovals.current.add(a.id)
+      if (settings?.notifyNeedsYou === false || (document.hasFocus() && s.activeSessionId === a.sessionId)) continue
+      ideNative().notify?.(s.state?.sessions.find((x) => x.id === a.sessionId)?.name ?? 'Yuri IDE', `Asks: ${a.title}`.slice(0, 200))
+    }
+  }, [approvals])   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function IdeAvatar({ displayState, working, needsYou, onToggleConnection, onSendText }: {

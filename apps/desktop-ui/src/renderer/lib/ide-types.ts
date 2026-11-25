@@ -27,6 +27,8 @@ export interface IdeSettings {
   chatDefaults: Partial<Record<IdeAdapterId, { permissionMode?: IdePermissionMode; model?: string; effort?: string }>>;
   taskRoles: IdeTaskRole[];
   taskRolesDisabledByProject: Record<string, string[]>;
+  autoArchive: boolean; keepAwake: boolean; notifyDone: boolean; notifyNeedsYou: boolean; zoom: number;
+  hotkeys: Record<string, string>;
 }
 
 export interface IdeState {

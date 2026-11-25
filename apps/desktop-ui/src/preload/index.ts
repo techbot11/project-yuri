@@ -17,6 +17,11 @@ contextBridge.exposeInMainWorld('yuri', {
     trash: (p: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('ide-trash', p),
     /** The disk path of a file dropped from Finder (File.path is gone in recent Electron). */
     pathForFile: (f: File): string => { try { return webUtils.getPathForFile(f) } catch { return '' } },
+    /** App chrome: keep the Mac awake while agents work, the Dock badge, the window zoom, a desktop notification. */
+    keepAwake: (on: boolean): void => ipcRenderer.send('ide-keep-awake', on),
+    badge: (n: number): void => ipcRenderer.send('ide-badge', n),
+    zoom: (factor: number): void => ipcRenderer.send('ide-zoom', factor),
+    notify: (title: string, body: string): void => ipcRenderer.send('ide-notify', { title, body }),
   },
   openFullDashboard: () => {
     ipcRenderer.send('open-full-dashboard')

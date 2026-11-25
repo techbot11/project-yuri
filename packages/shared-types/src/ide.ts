@@ -30,6 +30,10 @@ export interface IdeSettings {
   /** The team role library as stored (the daemon seeds the built-ins); per-repo switches by root project id. */
   taskRoles: IdeTaskRole[];
   taskRolesDisabledByProject: Record<string, string[]>;
+  /** Phase 5 app settings (missing in older rows: read with these defaults). */
+  autoArchive: boolean; keepAwake: boolean; notifyDone: boolean; notifyNeedsYou: boolean; zoom: number;
+  /** Shortcut overrides by action id (an empty string turns that shortcut off). */
+  hotkeys: Record<string, string>;
 }
 
 export interface IdeState {

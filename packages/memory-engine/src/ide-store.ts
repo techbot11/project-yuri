@@ -9,8 +9,9 @@ const newId = (): string => randomUUID().replace(/-/g, '').slice(0, 8);
 
 const DEFAULT_SETTINGS: IdeSettings = {
   activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {}, taskRoles: [], taskRolesDisabledByProject: {},
+  autoArchive: true, keepAwake: true, notifyDone: true, notifyNeedsYou: true, zoom: 1, hotkeys: {},
 };
-const freshDefaults = (): IdeSettings => ({ ...DEFAULT_SETTINGS, chatDefaults: {}, taskRoles: [], taskRolesDisabledByProject: {} });
+const freshDefaults = (): IdeSettings => ({ ...DEFAULT_SETTINGS, chatDefaults: {}, taskRoles: [], taskRolesDisabledByProject: {}, hotkeys: {} });
 const json = <T>(v: unknown, fallback: T): T => { try { return typeof v === 'string' ? (JSON.parse(v) as T) : fallback; } catch { return fallback; } };
 
 type Row = Record<string, any>;

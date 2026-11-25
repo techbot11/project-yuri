@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useIdeStore } from '../../stores/ide'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import FilesView from './FilesView'
@@ -21,6 +21,12 @@ export default function Sidebar() {
   // Always (re)open the tab: an already-active session whose tab was closed must come back.
   const setActive = (id: string) => { setActiveSession(id); useIdeWorkspace.getState().open({ kind: 'session', sessionId: id }) }
   const [newFor, setNewFor] = useState<IdeProject | null>(null)
+  // ⌘N (IdeShell) asks for a new session in the focused project.
+  useEffect(() => {
+    const on = (e: Event) => { const p = useIdeStore.getState().state?.projects.find((x) => x.id === (e as CustomEvent<string>).detail); if (p) setNewFor(p) }
+    window.addEventListener('yuri-ide-new-session', on)
+    return () => window.removeEventListener('yuri-ide-new-session', on)
+  }, [])
   const [menu, setMenu] = useState<{ x: number; y: number; project: IdeProject } | null>(null)
   const [worktreeFor, setWorktreeFor] = useState<IdeProject | null>(null)
   const [scriptsFor, setScriptsFor] = useState<IdeProject | null>(null)

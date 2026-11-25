@@ -1,4 +1,5 @@
-import { app, BrowserWindow, shell, session, Tray, Menu, nativeImage, ipcMain, desktopCapturer, systemPreferences, dialog, protocol, net, powerMonitor } from 'electron'
+import { app, BrowserWindow, shell, session, Tray, Menu, nativeImage, ipcMain, desktopCapturer, systemPreferences, dialog, protocol, net, powerMonitor, powerSaveBlocker, Notification } from 'electron'
+import { KeepAwake, badgeCount, notificationText, zoomFactor } from './ide-os'
 import { pathToFileURL } from 'url'
 
 app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer')
@@ -158,6 +159,8 @@ const rendererDevURL = process.env.ELECTRON_RENDERER_URL
 
 let miniWindow: BrowserWindow | null = null
 let mainWindow: BrowserWindow | null = null
+/** Keeps the Mac awake while Yuri IDE agents work (powerSaveBlocker; never a root helper). */
+const ideKeepAwake = new KeepAwake(powerSaveBlocker)
 let daemonProcess: ChildProcess | null = null
 
 /** Why the daemon failed to start, for the dialog shown after waitForDaemon gives up. */
@@ -933,6 +936,17 @@ app.whenReady().then(async () => {
       try { await shell.trashItem(p); return { ok: true } } catch (err) { return { ok: false, error: (err as Error).message } }
     })
     ipcMain.handle('ide-reveal', (_e, p: unknown) => { if (typeof p === 'string' && p.startsWith('/')) shell.showItemInFolder(p) })
+    // Yuri IDE app chrome: the renderer decides when, main applies.
+    ipcMain.on('ide-keep-awake', (_e, on: unknown) => ideKeepAwake.set(on === true))
+    ipcMain.on('ide-badge', (_e, n: unknown) => { if (process.platform === 'darwin') app.setBadgeCount(badgeCount(n)) })
+    ipcMain.on('ide-zoom', (e, z: unknown) => { e.sender.setZoomFactor(zoomFactor(z)) })
+    ipcMain.on('ide-notify', (_e, v: unknown) => {
+      const n = notificationText(v)
+      if (!n || !Notification.isSupported()) return
+      const note = new Notification({ title: n.title, body: n.body })
+      note.on('click', () => { const w = mainWindow; if (w && !w.isDestroyed()) { w.show(); w.focus() } })
+      note.show()
+    })
     ipcMain.handle('main-window-focus-get', () => dashboardFocused())
     // macOS thermal pressure (NSProcessInfo.thermalState) for the Home "This Mac" card: Apple silicon
     // exposes no temperature without root, and the daemon runs as plain Node, so main answers this one.
@@ -1132,6 +1146,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  ideKeepAwake.stop()
     isQuitting = true
     destroyNotchWindow()
     // Yuri IDE's session host outlives daemon restarts on purpose; quitting the app ends it.

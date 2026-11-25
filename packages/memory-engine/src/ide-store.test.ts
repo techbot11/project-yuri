@@ -74,7 +74,8 @@ describe('IdeStore', () => {
   });
 
   it('settings() defaults to {defaultView:"chat", chatDefaults:{}} with null active ids', () => {
-    expect(store.settings()).toEqual({ activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {}, taskRoles: [], taskRolesDisabledByProject: {} });
+    expect(store.settings()).toEqual({ activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {}, taskRoles: [], taskRolesDisabledByProject: {},
+      autoArchive: true, keepAwake: true, notifyDone: true, notifyNeedsYou: true, zoom: 1, hotkeys: {} });
     store.updateSettings({ activeProjectId: 'p1', chatDefaults: { claude: { permissionMode: 'plan' } } });
     expect(store.settings()).toMatchObject({ activeProjectId: 'p1', chatDefaults: { claude: { permissionMode: 'plan' } } });
   });

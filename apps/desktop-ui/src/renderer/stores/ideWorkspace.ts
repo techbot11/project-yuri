@@ -28,6 +28,9 @@ export interface IdeWorkspaceState {
 let opener: ((req: OpenRequest) => void) | null = null
 let pending: OpenRequest | null = null
 
+/** Tab commands for the IDE's shortcuts (next / previous / close); the lazily loaded workspace fills them in. */
+export const workspaceTabs: { next(): void; prev(): void; close(): void } = { next: () => {}, prev: () => {}, close: () => {} }
+
 export function setWorkspaceOpener(fn: ((req: OpenRequest) => void) | null): void {
   opener = fn
   if (fn && pending) { const p = pending; pending = null; fn(p) }

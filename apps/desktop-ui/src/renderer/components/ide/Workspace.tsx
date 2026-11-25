@@ -3,7 +3,7 @@ import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockvie
 import 'dockview-react/dist/styles/dockview.css'
 import '../../styles/ide-editor.css'
 import { useIdeStore } from '../../stores/ide'
-import { setWorkspaceOpener, useIdeWorkspace } from '../../stores/ideWorkspace'
+import { setWorkspaceOpener, useIdeWorkspace, workspaceTabs } from '../../stores/ideWorkspace'
 import { baseName, panelIdFor, parsePanelId, type OpenRequest } from '../../lib/ide-panels'
 import { setupMonaco } from '../../lib/ide-monaco'
 import { installLsp } from '../../lib/ide-lsp'
@@ -84,6 +84,15 @@ export default function Workspace() {
     })
     e.api.onDidLayoutChange(() => { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(e.api.toJSON())) } catch { /* storage off */ } })
     setWorkspaceOpener(openPanel)
+    const step = (d: number) => {
+      const list = e.api.panels
+      if (!list.length) return
+      const i = Math.max(0, list.findIndex((p) => p.id === e.api.activePanel?.id))
+      list[(i + d + list.length) % list.length]!.api.setActive()
+    }
+    workspaceTabs.next = () => step(1)
+    workspaceTabs.prev = () => step(-1)
+    workspaceTabs.close = () => e.api.activePanel?.api.close()
   }
 
   useEffect(() => () => setWorkspaceOpener(null), [])

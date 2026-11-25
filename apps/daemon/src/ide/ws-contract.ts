@@ -90,6 +90,23 @@ export class IdeStreams {
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** Handles one IDE message. False for every other type, so handleMessage falls through. */
+/** The Phase 5 app settings are checked before they are stored: booleans, zoom 0.5–2, short shortcut strings. */
+export function cleanSettingsPatch(patch: unknown): Record<string, unknown> {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return {};
+  const out: Record<string, unknown> = { ...(patch as Record<string, unknown>) };
+  for (const k of ['autoArchive', 'keepAwake', 'notifyDone', 'notifyNeedsYou']) if (k in out && typeof out[k] !== 'boolean') delete out[k];
+  if ('zoom' in out) {
+    const z = Number(out.zoom);
+    if (Number.isFinite(z)) out.zoom = Math.min(2, Math.max(0.5, Math.round(z * 10) / 10)); else delete out.zoom;
+  }
+  if ('hotkeys' in out) {
+    const h = out.hotkeys;
+    if (!h || typeof h !== 'object' || Array.isArray(h)) delete out.hotkeys;
+    else out.hotkeys = Object.fromEntries(Object.entries(h).filter(([k, v]) => /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(k) && typeof v === 'string' && v.length <= 40).slice(0, 100));
+  }
+  return out;
+}
+
 export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unknown, payload: any, reply: (m: object) => void): boolean {
   const type = payload?.type;
   if (typeof type !== 'string' || !IDE_TYPES.has(type)) return false;
@@ -148,7 +165,7 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
     case 'ide_chat_set_permission_mode': run(() => svc.setPermissionMode(sid, payload.value)); break;
     case 'ide_chat_set_model': run(() => svc.setModel(sid, payload.value ?? null)); break;
     case 'ide_approval_respond': run(() => svc.respondApproval(str(payload.id), payload.answer)); break;
-    case 'ide_settings_update': run(() => { const s = store.updateSettings(payload.patch ?? {}); svc.changed(); return s; }); break;
+    case 'ide_settings_update': run(() => { const s = store.updateSettings(cleanSettingsPatch(payload.patch)); svc.changed(); return s; }); break;
     // The user picked this file in the native dialog; it is only read.
     case 'ide_import': run(() => {
       const p = str(payload.path);
