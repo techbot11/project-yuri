@@ -52,7 +52,8 @@ export default function Workspace() {
       existing.api.setActive()
       return
     }
-    const title = req.kind === 'session' ? 'Session' : req.kind === 'pr' ? `#${req.number}` : req.kind === 'terminal' ? 'Terminal' : baseName(req.path)
+    const title = req.kind === 'session' ? 'Session' : req.kind === 'pr' ? `#${req.number}` : req.kind === 'terminal' ? 'Terminal'
+      : req.kind === 'task' ? useIdeStore.getState().state?.tasks.find((t) => t.id === req.taskId)?.title ?? 'Task' : baseName(req.path)
     dv.addPanel({ id, component: req.kind, params: { ...req }, title })
   }
 

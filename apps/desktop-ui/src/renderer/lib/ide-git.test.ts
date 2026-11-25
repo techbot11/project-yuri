@@ -6,7 +6,7 @@ const f = (path: string, index: string | null, worktree: string | null, untracke
   ({ path, index, worktree, untracked, staged: !untracked && index !== null && index !== '?' })
 
 const session = (id: string, cwd: string, archivedAt: number | null = null): IdeSession => ({
-  id, projectId: 'p', name: id, cwd, adapterId: 'claude', view: 'chat', resumeId: null, extraArgs: null, pinned: false,
+  id, projectId: 'p', name: id, cwd, adapterId: 'claude', view: 'chat', resumeId: null, extraArgs: null, pinned: false, parentSessionId: null, createdBy: 'user',
   nameSetByUser: false, order: 0, createdAt: 0, lastActiveAt: null, archivedAt,
 })
 
@@ -27,7 +27,7 @@ describe('ide-git', () => {
   })
 
   it('liveSessionsIn ignores archived and exited sessions', () => {
-    const state = { projects: [], groups: [], terminals: [], settings: {} as IdeState['settings'], sessions: [session('a', '/r'), session('b', '/r/'), session('c', '/r', 5), session('d', '/r'), session('e', '/other')] } as IdeState
+    const state = { projects: [], groups: [], terminals: [], tasks: [], taskMembers: [], taskGates: [], settings: {} as IdeState['settings'], sessions: [session('a', '/r'), session('b', '/r/'), session('c', '/r', 5), session('d', '/r'), session('e', '/other')] } as IdeState
     expect(liveSessionsIn(state, { d: 0 }, '/r').map((s) => s.id)).toEqual(['a', 'b'])
   })
 

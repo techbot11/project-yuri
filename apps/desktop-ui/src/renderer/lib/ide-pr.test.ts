@@ -49,7 +49,7 @@ describe('parsePatch', () => {
 describe('pickHandoffTarget', () => {
   const s = (id: string, extra: Partial<IdeSession> = {}): IdeSession => ({
     id, projectId: 'p', name: id, cwd: '/p', adapterId: 'claude', view: 'chat', resumeId: null, extraArgs: null, pinned: false,
-    nameSetByUser: false, order: 0, createdAt: 1, lastActiveAt: null, archivedAt: null, ...extra,
+    nameSetByUser: false, order: 0, createdAt: 1, lastActiveAt: null, archivedAt: null, parentSessionId: null, createdBy: 'user', ...extra,
   })
   it('prefers the session that raised the PR, then the most recent, then new', () => {
     const sessions = [s('old', { lastActiveAt: 5 }), s('raiser', { lastActiveAt: 1 }), s('gone', { archivedAt: 9, lastActiveAt: 99 }), s('term', { adapterId: 'plain', lastActiveAt: 50 }), s('other', { projectId: 'q', lastActiveAt: 60 })]

@@ -8,6 +8,7 @@ export type OpenRequest =
   | { kind: 'diff'; projectId: string; path: string; staged: boolean; commit?: string; oldPath?: string }
   | { kind: 'pr'; projectId: string; number: number }
   | { kind: 'terminal'; terminalId: string }
+  | { kind: 'task'; taskId: string }
 
 export type PanelRef =
   | { kind: 'session'; sessionId: string }
@@ -15,6 +16,7 @@ export type PanelRef =
   | { kind: 'diff'; projectId: string; path: string; staged: boolean; commit?: string }
   | { kind: 'pr'; projectId: string; number: number }
   | { kind: 'terminal'; terminalId: string }
+  | { kind: 'task'; taskId: string }
 
 export const sessionPanelId = (id: string): string => `session:${id}`
 export const filePanelId = (projectId: string, path: string): string => `file:${projectId}:${encodeURIComponent(path)}`
@@ -22,6 +24,7 @@ export const diffPanelId = (projectId: string, path: string, staged: boolean, co
   `diff:${projectId}:${commit ? `c${commit}` : staged ? 1 : 0}:${encodeURIComponent(path)}`
 export const prPanelId = (projectId: string, n: number): string => `pr:${projectId}:${n}`
 export const terminalPanelId = (id: string): string => `terminal:${id}`
+export const taskPanelId = (id: string): string => `task:${id}`
 
 export function panelIdFor(r: OpenRequest): string {
   switch (r.kind) {
@@ -30,6 +33,7 @@ export function panelIdFor(r: OpenRequest): string {
     case 'diff': return diffPanelId(r.projectId, r.path, r.staged, r.commit)
     case 'pr': return prPanelId(r.projectId, r.number)
     case 'terminal': return terminalPanelId(r.terminalId)
+    case 'task': return taskPanelId(r.taskId)
   }
 }
 
@@ -37,6 +41,7 @@ export function parsePanelId(id: string): PanelRef | null {
   const [kind, a, b, c] = id.split(':')
   if (kind === 'session' && a) return { kind, sessionId: a }
   if (kind === 'terminal' && a) return { kind, terminalId: a }
+  if (kind === 'task' && a) return { kind, taskId: a }
   if (kind === 'pr' && a && b && /^\d+$/.test(b)) return { kind, projectId: a, number: Number(b) }
   try {
     if (kind === 'diff' && a && b && /^c[0-9a-f]{7,64}$/i.test(b) && c !== undefined) return { kind, projectId: a, path: decodeURIComponent(id.slice(`diff:${a}:${b}:`.length)), staged: false, commit: b.slice(1) }

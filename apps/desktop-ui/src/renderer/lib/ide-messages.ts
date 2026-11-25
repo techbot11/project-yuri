@@ -2,7 +2,7 @@
 // daemon's ide_* messages to the store, sending requests that resolve on their ide_result, and the
 // per-session bus that hands terminal bytes straight to xterm.
 
-import type { ChatItem } from './ide-types'
+import type { ChatItem, IdeTaskMessage } from './ide-types'
 import type { IdeStoreApi } from '../stores/ide'
 import { ideLspBus } from './ide-lsp'
 
@@ -94,6 +94,9 @@ export function applyIdeMessage(store: IdeStoreApi, msg: Record<string, any>): b
     case 'ide_session_exit':
       store.setState({ exited: { ...s.exited, [msg.sessionId]: typeof msg.code === 'number' ? msg.code : null } })
       return true
+    case 'ide_task_message':
+      if (isObj(msg.message)) appendTaskMessages(store, msg.message.taskId, [msg.message])
+      return true
     case 'ide_lsp_status':
       if (isObj(msg.status)) store.setState({ lsp: { ...s.lsp, [`${msg.status.projectId}::${msg.status.languageId}`]: msg.status } })
       return true
@@ -103,6 +106,16 @@ export function applyIdeMessage(store: IdeStoreApi, msg: Record<string, any>): b
     default:
       return false
   }
+}
+
+/** Adds team log messages to a task, in order, ignoring ones already there (a load and a broadcast can overlap). */
+export function appendTaskMessages(store: IdeStoreApi, taskId: string, msgs: IdeTaskMessage[]): void {
+  const prev = store.getState().taskMessages[taskId] ?? []
+  const seen = new Set(prev.map((m) => m.id))
+  const fresh = msgs.filter((m) => m && typeof m.id === 'string' && !seen.has(m.id) && (seen.add(m.id), true))
+  if (!fresh.length) return
+  const next = [...prev, ...fresh].sort((a, b) => a.at - b.at)
+  store.setState({ taskMessages: { ...store.getState().taskMessages, [taskId]: next } })
 }
 
 /** Replaces a session's transcript (the initial load on subscribe). */

@@ -8,10 +8,11 @@ const project = (id: string, order: number, groupId: string | null = null): IdeP
 })
 const session = (id: string, projectId: string, order: number, extra: Partial<IdeSession> = {}): IdeSession => ({
   id, projectId, name: id, cwd: '/', adapterId: 'claude', view: 'chat', resumeId: null, extraArgs: null, pinned: false,
-  nameSetByUser: false, order, createdAt: 1, lastActiveAt: null, archivedAt: null, ...extra,
+  nameSetByUser: false, order, createdAt: 1, lastActiveAt: null, archivedAt: null, parentSessionId: null, createdBy: 'user', ...extra,
 })
 const base = (over: Partial<IdeState> = {}): IdeState => ({
-  projects: [], groups: [], sessions: [], terminals: [], settings: { activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {} }, ...over,
+  projects: [], groups: [], sessions: [], terminals: [], tasks: [], taskMembers: [], taskGates: [],
+  settings: { activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {}, taskRoles: [], taskRolesDisabledByProject: {} }, ...over,
 })
 
 describe('sidebarModel', () => {
@@ -46,4 +47,22 @@ describe('sidebarModel', () => {
       [{ id: 'ide-1', sessionId: 'a', kind: 'tool', title: '', detail: '', canAlways: true, createdAt: 1 }])
     expect(m[0]!.projects[0]!.sessions.map((s) => s.ring)).toEqual(['needs-you', 'working'])
   })
+
+  it('sub-sessions nest under their parent; team members are left out; tasks list under their project', () => {
+    const task = { id: 'k_1', projectId: 'p', title: 'T', brief: 'b', status: 'awaiting-approval' as const, approvalMode: 'gated' as const, roleIds: [], leadSessionId: 'lead', summary: null, createdAt: 1, endedAt: null, endedReason: null }
+    const m = (id: string, sessionId: string, state: 'idle' | 'dismissed' = 'idle') => ({
+      id, taskId: 'k_1', sessionId, projectId: 'p', roleId: 'r', role: 'builder', title: id, charter: 'c', reportsTo: null, writes: true,
+      skillsRequired: [], skillsSeen: [], launch: { systemPrompt: '', permissionMode: 'auto' as const }, hiredAt: 0, dismissedAt: null, state,
+    })
+    const model = sidebarModel(base({
+      projects: [project('p', 0)],
+      sessions: [session('a', 'p', 0), session('kid', 'p', 1, { parentSessionId: 'a', createdBy: 'agent' }), session('b', 'p', 2), session('lead', 'p', 3)],
+      tasks: [task], taskMembers: [m('m1', 'lead'), m('m2', 'gone', 'dismissed')],
+      taskGates: [{ id: 'g', taskId: 'k_1', memberId: 'm1', checkpoint: 'c', summary: 's', at: 0, decision: null, decidedAt: null, note: null }],
+    }), {}, [])
+    const p = model[0]!.projects[0]!
+    expect(p.sessions.map((s) => [s.session.id, s.depth])).toEqual([['a', 0], ['kid', 1], ['b', 0]])
+    expect(p.tasks).toEqual([{ task, count: 1, waiting: true }])
+  })
 })
+

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { ideRequest } from '../lib/ide-messages'
-import type { ChatItem, IdeApprovalRequest, IdeLspStatus, IdePrSummary, IdeSessionStatus, IdeState } from '../lib/ide-types'
+import type { ChatItem, IdeApprovalRequest, IdeLspStatus, IdePrSummary, IdeSessionStatus, IdeState, IdeTaskMessage } from '../lib/ide-types'
 
 /** Yuri IDE state as the daemon reports it. Terminal bytes are NOT here: they go straight to xterm (ideTerminalBus). */
 export interface IdeStoreState {
@@ -24,6 +24,11 @@ export interface IdeStoreState {
   /** The pull request for each project's checked-out branch (null = none); PR URLs each session opened. */
   pullRequests: Record<string, IdePrSummary | null>
   sessionPullRequestUrls: Record<string, string[]>
+  /** Each open task's coordination log (loaded on open, then kept current by ide_task_message). */
+  taskMessages: Record<string, IdeTaskMessage[]>
+  /** Whether the New Task dialog is open, and for which project. */
+  newTaskFor: string | null
+  setNewTaskFor(projectId: string | null): void
 }
 
 export const useIdeStore = create<IdeStoreState>((set) => ({
@@ -43,6 +48,9 @@ export const useIdeStore = create<IdeStoreState>((set) => ({
   setGeneratingCommit: (projectId, on) => set((s) => ({ generatingCommit: { ...s.generatingCommit, [projectId]: on } })),
   pullRequests: {},
   sessionPullRequestUrls: {},
+  taskMessages: {},
+  newTaskFor: null,
+  setNewTaskFor: (projectId) => set({ newTaskFor: projectId }),
 }))
 
 export type IdeStoreApi = typeof useIdeStore
