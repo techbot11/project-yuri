@@ -16,9 +16,13 @@
     "stage:daemon-deps": "node scripts/stage-daemon-deps.mjs"
   },
   "dependencies": {
-    "@yuri/agent-watch": "workspace:*",
     "3d-force-graph": "1.80.1",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "@yuri/agent-watch": "workspace:*",
+    "dompurify": "3.4.5",
     "lucide-react": "^1.21.0",
+    "marked": "18.0.4",
     "motion": "^12.40.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
