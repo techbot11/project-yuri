@@ -83,6 +83,10 @@ describe('Claude history', () => {
     expect(JSON.parse(fs.readFileSync(f, 'utf8').trimEnd().split('\n').at(-1)!).customTitle).toHaveLength(120);
     expect(appendClaudeTitle('/code/app', ID2, 'none', home)).toBe(false);
     expect(appendClaudeTitle('/code/app', ID1, '   ', home)).toBe(false);
+    // A transcript cut mid-line: the title still lands on a line of its own.
+    fs.appendFileSync(f, '{"type":"user","partial');
+    appendClaudeTitle('/code/app', ID1, 'After cut', home);
+    expect(JSON.parse(fs.readFileSync(f, 'utf8').trimEnd().split('\n').at(-1)!).customTitle).toBe('After cut');
   });
 });
 

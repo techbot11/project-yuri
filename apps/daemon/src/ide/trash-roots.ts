@@ -9,9 +9,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { IdeProject } from '@yuri/shared-types';
 
+const inside = (root: string, p: string) => p === root || p.startsWith(root + path.sep);
+
+/**
+ * Only roots narrow enough to be a project: never `/`, the home folder or above it, anything fewer than three
+ * folders deep, or Yuri's own folder; a worktree only inside its parent's folder (git can list a worktree
+ * anywhere, and an agent can add one).
+ */
 export function trashRootsFor(projects: IdeProject[], home: string): string[] {
   const claude = path.join(home, '.claude');
-  const roots = projects.filter((p) => p.id !== 'home').map((p) => path.resolve(p.path));
+  const h = path.resolve(home);
+  const byId = new Map(projects.map((p) => [p.id, p] as const));
+  const ok = (p: IdeProject): boolean => {
+    const r = path.resolve(p.path);
+    if (p.id === 'home' || inside(r, h) || r.split(path.sep).filter(Boolean).length < 3 || inside(path.join(h, '.yuri'), r)) return false;
+    if (!p.parentProjectId) return true;
+    const parent = byId.get(p.parentProjectId);
+    return !!parent && r !== path.resolve(parent.path) && inside(path.resolve(parent.path), r);
+  };
+  const roots = projects.filter(ok).map((p) => path.resolve(p.path));
   return [...new Set([...roots, path.join(claude, 'skills'), path.join(claude, 'agents'), path.join(claude, 'projects')])];
 }
 

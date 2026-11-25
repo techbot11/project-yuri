@@ -19,6 +19,15 @@ describe('trash roots', () => {
     ]);
   });
 
+  it('never lists a root that is too broad, inside ~/.yuri, or a worktree outside its parent', () => {
+    const wt = (id: string, p: string, parent: string) => ({ ...proj(id, p), parentProjectId: parent });
+    const roots = trashRootsFor([
+      proj('r', '/'), proj('u', '/Users'), proj('h', '/Users/me'), proj('shallow', '/Volumes/x'), proj('y', '/Users/me/.yuri/ide'),
+      proj('ok', '/Users/me/code/a'), wt('w1', '/Users/me/code/a/.worktree/x', 'ok'), wt('w2', '/Users/me/Documents', 'ok'),
+    ], '/Users/me');
+    expect(roots.slice(0, -3)).toEqual(['/Users/me/code/a', '/Users/me/code/a/.worktree/x']);
+  });
+
   it('writes the file 0600 and skips a rewrite when nothing changed', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ide-trash-'));
     const file = path.join(dir, 'trash-roots.json');

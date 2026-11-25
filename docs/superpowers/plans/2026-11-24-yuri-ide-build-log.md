@@ -176,3 +176,53 @@ Yuri IDE is code-complete for the spec's parity checklist except the gaps listed
 Phase 5)" (drag reordering, project groups/badges/home editing, chat retract, command palette and pickers, pushing titles back to Claude,
 opencode plan limits). Final checks (after the review fixes): workspace typecheck 23/23, build 13/13, daemon 3252 passed / 25 skipped (IDE folder 261), desktop-ui 854, memory-engine 217; name gate clean. NOT done across all phases: the manual app walks (§1–§10), a
 packaged-app check, live runs of opencode in the IDE and of a full multi-member team.
+
+## Phase 6 — parity gaps (2026-11-25)
+
+Implementer: Claude directly. Plan: `docs/superpowers/plans/2026-11-25-yuri-ide-phase-6.md`.
+
+| Task | Rounds | Outcome | Commit | Notes |
+|---|---|---|---|---|
+| Plan | — | done | 67295f6 | Scope: Phase 5 known limits, the two Phase 4 lower findings, §2 re-check (it found the chat's effort picker, context view, background tasks and sign-in prompt missing). |
+| 1 Grants + cwd | — | done | 662e850 | Host revokes a grant on `pty_exit`; `create_terminal` cwd by realpath (`realInside`). |
+| 2 Trash allow-list | — | done | 0aeb6e3 | Daemon writes `trash-roots.json` (0600, atomic, skipped when unchanged); main realpaths the parent, fails closed. |
+| 3 Names back to agents | — | done | 7781933 | Claude: `custom-title` line (as its own /rename writes); opencode: `session.update {title}`. |
+| 4 Retract | — | done | d90dcb9 | The reference's semantics (interrupt, take back an unanswered user item); the old host op only popped the queue. |
+| 5 Effort + context | — | done | 61a2225 | `applyFlagSettings({effortLevel})`; efforts per model from `supportedModels`; model/effort remembered as chat defaults. |
+| 6 Tasks + sign-in | — | done | 1f28711 | One transcript row per background task (`background_tasks_changed` / `task_notification`); read = last 16 KB of its output file. |
+| 7 opencode limits | 1 fix | done | 1e7666e, e6898a3 | `experimental.usage.limits` (Go meters, Console budgets). |
+| 8 Home, groups, badges | — | done | de084d2 | `ensureHomeProject`; `cleanProjectPatch` (the old update passed any mapped column, `path` included); group dialogs with 8 gradients + custom. |
+| 9 Drag reorder | — | done | 0a699e3 | Pure `projectDrop` / `groupDrop` / `sessionDrop`; HTML5 drag in the sidebar. |
+| 10 Palette + pickers | — | done | 6bd0e7b | ⌘⇧P / ⌘O / ⌘⇧O (or `#`), the reference's ranking. |
+| 11 Live runs, review, docs | — | see below | (below) | |
+
+**Live checks.** opencode, against the user's own `opencode serve --service` (2.x) through the IDE adapter (`scratchpad` script, a temp
+folder, the test session removed afterwards): create 98 ms, `setTitle` showed in opencode's own session, a turn on `opencode/beam-free`
+answered "OK" in ~4.8 s. Two bugs found and fixed (e6898a3): a turn that failed (the user's default `opencode-go` model answered 401
+"Invalid credential") ended silently in the chat → `session.execution.failed` now becomes an error item with the sign-in button; and
+`usage.limits` with no location answers `data: null` → asked for a folder, it returned the Console workspace (no Go plan, no budgets),
+now shown as such.
+
+Team, through the real session host (`startIde` from a scratch script, temp DB, a scratch git repo, `ANTHROPIC_MODEL=haiku`): the lead
+started and exited with code 1 after ~22 s, never hiring. Its screen showed Claude's folder-trust prompt; the lead's first message was
+typed into it and its Enter picked the default, "No, exit". Fixed (575ebcb): `first` delivery now waits while the trust prompt is on screen
+and no hook event has arrived, and emits a needs-you status. The rerun needed the trust prompt answered; doing that from the script (as the
+user) was refused by this session's permission classifier, correctly, so **the full multi-member team run was not completed** — the user
+can run it by starting a task in a folder Claude already trusts, or answering the prompt in the lead's terminal (TESTING §11.12).
+
+**Independent review (security reviewer subagent, Phase 6 diff) and fixes** — no critical or high findings: (1) the trash allow-list took
+any registered project, so a renderer could register `/` → roots narrower than three folders, the home folder or above it, `~/.yuri`, and
+worktrees outside their parent are dropped, and main re-checks root width; (2) Home exposed the file API over `~` → writes inside `~/.yuri`
+are refused everywhere and Home refuses writes to top-level dot entries; (3) `readTask` opened the SDK's `output_file` as given → it must
+resolve under `<tmp>/claude-*/…/tasks/*.output`, not through a symlink, opened `O_NOFOLLOW|O_NONBLOCK` and only as a regular file;
+(4) the title record could join a cut last line → a newline is added first when the transcript does not end with one; (5) the bare `401` left
+the sign-in regex (agent text could trigger the button; the opencode path uses the structured error). (6) confirmed: a chat's grant is revoked
+when it closes (`stopLive`). Not changed: `ide_projects_add` takes any folder (the renderer can already open a shell), listed as a limit.
+
+## Phase 6 summary and final state (2026-11-26)
+
+Every gap in "Known limits (after Phase 5)" is closed, plus the chat's effort picker, context view, background tasks and sign-in prompt
+(found missing on the §2 re-check) and three bugs found live (silent opencode turn errors, opencode limits needing a folder, the trust
+prompt). Final checks: workspace typecheck 23/23, build 13/13, tests daemon 3273 passed / 25 opt-in live skipped, desktop-ui 870,
+memory-engine 218, every other package green; name gate clean. Not done: the full live team run (above), the manual app walks, the
+packaged-app check.

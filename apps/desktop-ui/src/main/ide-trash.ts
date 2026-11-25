@@ -27,5 +27,10 @@ export function isTrashable(p: unknown, home: string, roots: string[]): p is str
   const parent = real(dirname(n))
   if (!parent) return false
   const target = join(parent, basename(n))
-  return roots.some((r) => { const rr = real(r); return !!rr && target.startsWith(rr + sep) })
+  // A root as wide as the home folder (or above it) or shallower than three folders is ignored, even if the file says so.
+  return roots.some((r) => {
+    const rr = real(r)
+    if (!rr || rr === h || h.startsWith(rr + sep) || rr.split(sep).filter(Boolean).length < 3) return false
+    return target.startsWith(rr + sep)
+  })
 }

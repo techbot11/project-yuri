@@ -226,8 +226,13 @@ describe('chat background tasks and sign-in', () => {
     const fs = await import('node:fs');
     const os = await import('node:os');
     const path = await import('node:path');
-    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ide-task-')), 'b1.output');
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-test-'));
+    fs.mkdirSync(path.join(base, 'proj', 'tasks'), { recursive: true });
+    const out = path.join(base, 'proj', 'tasks', 'b1.output');
     fs.writeFileSync(out, 'x'.repeat(20_000) + 'END');
+    // An agent cannot point a task at another file: outside Claude's task folder, or a symlink inside it.
+    const secret = path.join(base, 'secret.txt'); fs.writeFileSync(secret, 'secret');
+    fs.symlinkSync(secret, path.join(base, 'proj', 'tasks', 'evil.output'));
     const { fq, events, mgr } = setup();
     fq.push({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash', description: 'npm run dev' }, { task_id: 'amb', task_type: 'x', description: 'hidden', ambient: true }] });
     await tick(20);
@@ -242,6 +247,11 @@ describe('chat background tasks and sign-in', () => {
     expect((r as any).text.endsWith('END')).toBe(true);
     expect((r as any).text.length).toBe(16 * 1024);
     expect(await conn.readTask('nope')).toEqual({ kind: 'unavailable' });
+    fq.push({ type: 'system', subtype: 'task_notification', task_id: 'e1', status: 'completed', output_file: path.join(base, 'proj', 'tasks', 'evil.output'), uuid: 'u2' });
+    fq.push({ type: 'system', subtype: 'task_notification', task_id: 'e2', status: 'completed', output_file: secret, uuid: 'u3' });
+    await tick(20);
+    expect(await conn.readTask('e1')).toEqual({ kind: 'unavailable' });
+    expect(await conn.readTask('e2')).toEqual({ kind: 'unavailable' });
   });
 
   it('marks an auth failure so the chat can offer to sign in', async () => {

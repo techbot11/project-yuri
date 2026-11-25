@@ -29,6 +29,9 @@ describe('trash guard', () => {
     expect(isTrashable(join(outside, 'secret.txt'), home, [proj])).toBe(false)
     expect(isTrashable(join(proj, 'src', 'a.ts'), home, [])).toBe(false)
     expect(isTrashable(join(proj, 'src', 'a.ts'), home, [join(base, 'gone')])).toBe(false)
+    // A root as wide as home (or above it) counts for nothing.
+    expect(isTrashable(join(proj, 'src', 'a.ts'), home, [home])).toBe(false)
+    expect(isTrashable(join(proj, 'src', 'a.ts'), home, ['/'])).toBe(false)
   })
   it('follows a symlinked parent out of the project, but lets a link itself be trashed', () => {
     expect(isTrashable(join(proj, 'linked', 'secret.txt'), home, [proj])).toBe(false)

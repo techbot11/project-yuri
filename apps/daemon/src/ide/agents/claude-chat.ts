@@ -6,6 +6,8 @@
 // back as approval requests; nothing here times out — the user answers, or the session closes.
 
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { ChatItem, IdeApprovalRequest, IdePermissionMode } from '@yuri/shared-types';
 
 export type ApprovalAnswer =
@@ -46,17 +48,32 @@ export type QueryFn = (args: { prompt: AsyncIterable<unknown>; options: Record<s
 export type TaskOutput = { kind: 'output'; text: string; truncated: boolean } | { kind: 'unavailable' };
 const TASK_TAIL_BYTES = 16 * 1024;
 /** Errors that mean the agent is not signed in (or its sign-in expired). */
-export const SIGN_IN_NEEDED = /isn’t signed in|isn't signed in|couldn’t sign in|authentication_failed|not logged in|run \/login|invalid api key|oauth token.*expired|\b401\b/i;
+export const SIGN_IN_NEEDED = /isn’t signed in|isn't signed in|couldn’t sign in|authentication_failed|not logged in|run \/login|invalid api key|oauth token.*expired/i;
 const taskKindOf = (type: unknown): 'agent' | 'command' | 'other' => {
   const t = typeof type === 'string' ? type : '';
   return t.includes('agent') ? 'agent' : /bash|shell/.test(t) ? 'command' : 'other';
 };
 
-/** The last 16 KB of a background task's output file (written by Claude Code itself). */
+/**
+ * Where Claude Code writes background task output: `<tmp>/claude-<uid>/…/tasks/<id>.output`. The path comes from
+ * the agent's stream, so it must resolve there (an agent could point it, or a symlink, anywhere it can read).
+ */
+export function isTaskOutputPath(real: string, tmpRoots: string[] = taskTmpRoots()): boolean {
+  if (!real.endsWith('.output')) return false;
+  return tmpRoots.some((t) => real.startsWith(t + path.sep) && /(^|\/)claude-[^/]+\/.+\/tasks\/[^/]+\.output$/.test(real.slice(t.length)));
+}
+const taskTmpRoots = (): string[] => [...new Set([os.tmpdir(), '/tmp', '/private/tmp'].map((t) => { try { return fs.realpathSync(t); } catch { return t; } }))];
+
+/** The last 16 KB of a background task's output file: a regular file, never through a symlink, never blocking (FIFO). */
 async function readTail(file: string): Promise<TaskOutput> {
-  const h = await fs.promises.open(file, 'r');
+  const real = await fs.promises.realpath(file).catch(() => null);
+  // The real path must be a task output file, and the given path must not be a symlink to one elsewhere.
+  if (!real || !isTaskOutputPath(real) || real !== (await fs.promises.realpath(path.dirname(file)).catch(() => '')) + path.sep + path.basename(file)) return { kind: 'unavailable' };
+  const h = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
-    const { size } = await h.stat();
+    const st = await h.stat();
+    if (!st.isFile()) return { kind: 'unavailable' };
+    const { size } = st;
     const length = Math.min(size, TASK_TAIL_BYTES);
     const buf = Buffer.alloc(length);
     await h.read(buf, 0, length, size - length);

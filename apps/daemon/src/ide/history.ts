@@ -170,7 +170,14 @@ export function appendClaudeTitle(cwd: string, resumeId: string, name: string, h
   const title = oneLine(name, 120);
   const f = title ? claudeTranscriptPath(cwd, resumeId, home) : null;
   if (!f) return false;
-  try { fs.appendFileSync(f, `${JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: resumeId })}\n`); return true; } catch { return false; }
+  try {
+    // Start on a fresh line if the transcript does not end with one (Claude mid-write, or a cut file).
+    let lead = '';
+    const size = fs.statSync(f).size;
+    if (size > 0) { const fd = fs.openSync(f, 'r'); try { const b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, size - 1); if (b[0] !== 0x0a) lead = '\n'; } finally { fs.closeSync(fd); } }
+    fs.appendFileSync(f, `${lead}${JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: resumeId })}\n`);
+    return true;
+  } catch { return false; }
 }
 
 export async function readClaudeTitle(cwd: string, resumeId: string, home?: string): Promise<{ title: string; byUser: boolean } | null> {

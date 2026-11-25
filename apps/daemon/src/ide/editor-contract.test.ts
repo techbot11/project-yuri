@@ -41,3 +41,17 @@ describe('editorRequest', () => {
     expect(EDITOR_TYPES.size).toBe(21);
   });
 });
+
+describe('protected write targets', () => {
+  it('Home refuses writes to top-level dot folders and files; ~/.yuri is refused in every project', async () => {
+    const { protectedTarget } = await import('./editor-contract');
+    const home = '/Users/me';
+    expect(protectedTarget(home, true, ['.yuri/ide/trash-roots.json'], home)).toBe(true);
+    expect(protectedTarget(home, true, ['.zshrc'], home)).toBe(true);
+    expect(protectedTarget(home, true, ['code/app/.env'], home)).toBe(false);
+    expect(protectedTarget(home, true, ['notes/a.md', '.ssh/x'], home)).toBe(true);
+    expect(protectedTarget(home, true, ['/Users/me/.claude/settings.json'], home)).toBe(true);
+    expect(protectedTarget('/Users/me/.yuri', false, ['ide/trash-roots.json'], home)).toBe(true);
+    expect(protectedTarget('/Users/me/code/app', false, ['.github/workflows/ci.yml'], home)).toBe(false);
+  });
+});

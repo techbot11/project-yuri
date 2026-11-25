@@ -192,7 +192,41 @@ Prerequisites: a project with past Claude Code conversations (any `claude` run i
 10. **Voice approval.** Notch → Voice approvals on, your voice set as owner. When an IDE Claude chat asks for a tool, say "approve": Yuri
     answers it (once). "Always" by voice is refused; another person's voice is refused; questions and plans are never answered by voice.
 
-## Known limits (after Phase 5)
+## 11. Parity gaps closed (Phase 6)
+
+1. **Home.** The sidebar's first section is ⌂ Home (your home folder). Its menu has "Colour and badge…" and no Remove / worktree
+   items; ⌘P, search and symbols in Home find nothing (they would scan your whole home folder), Files still browses it.
+2. **Projects and groups.** Projects header ▤ → New group: a name and one of 8 gradients, or a custom pair of colours. A group header
+   shows its gradient; right-click → Rename or recolour…, Delete group… (its projects stay, ungrouped). Project menu → Edit project…:
+   name, colour, two-letter badge (shown instead of the dot), group; "Add to a new group…"; Remove project… (the folder is not touched).
+3. **Drag to reorder.** Drag a group header above another; a project onto another project (it lands before it, in that project's group)
+   or onto a group header / section (its end, joining that group); a session onto another session of the same project. A line shows
+   where it lands; Home and worktrees do not move; a drop that changes nothing sends nothing.
+4. **Command palette and pickers.** ⌘⇧P lists every shortcut action plus Plans, Usage, Extensions, Team roles, Add project folder…, New
+   group…, Back to Yuri, with their keys; type to filter (prefix, then substring, group, keyword, then letters in order). ⌘O: go to a
+   project (name, then path); type `#` (or press ⌘⇧O) for sessions, the focused project's first.
+5. **Retract.** In a Claude chat, send a message and press Esc with an empty composer while it runs: the turn stops and, if nothing
+   answered yet, the message leaves the transcript and returns to the composer. Once the agent has started answering, Esc only stops.
+6. **Effort and context.** A Claude chat's composer shows an effort picker when the chosen model offers efforts (the next chats remember
+   the model and effort); Context opens a popover: tokens used of the window, a bar and the categories (reserved buffer, free space).
+7. **Background tasks.** Ask a Claude chat to run something in the background (e.g. `sleep 60` with run_in_background): a "Background
+   command" row appears with Running → Finished/Stopped; Read shows the last 16 KB of its output; Stop ends it.
+8. **Sign-in prompt.** A Claude chat whose turn fails because it is not signed in shows "Sign in to Claude Code", which opens a terminal
+   running `claude auth login`. An opencode turn that fails (e.g. a provider's 401) now shows opencode's message in the chat, with "Sign
+   in to a provider in opencode" (`opencode auth login`) for an auth failure.
+9. **Names reach the agent.** Rename a Claude session (menu → Rename): `claude --resume` in that folder lists the new name (Yuri appends
+   a `custom-title` record to its transcript). Rename an opencode session: opencode's own session list shows the new title.
+10. **opencode plan limits.** Usage: under opencode, gauges for the OpenCode Go allowance (rolling / weekly / monthly) and Console budgets
+    when the service reports them, or the workspace name with "no OpenCode Go plan or budgets"; the Console usage link as text.
+11. **Trash.** Delete a file in a project → it goes to the Trash. Main refuses anything outside the folders in
+    `~/.yuri/ide/trash-roots.json` (every project and worktree, `~/.claude/skills|agents|projects`), e.g. a file reached through a
+    symlinked folder pointing out of the project, and everything while that file is missing. Files in Home cannot be trashed.
+12. **Trust prompt.** Start a team task in a folder Claude Code has never opened: the lead's terminal shows Claude's "Is this a project
+    you trust?" and the session turns "needs you"; nothing is typed into it. Answer Yes in the lead's terminal view: the task starts.
+13. **Grants and terminals.** Quit a Claude session's agent with `/exit` in its terminal view: its agent-control token stops working at
+    once (the host revokes it on exit). An agent's `create_terminal` with a `cwd` that is a symlink out of the project is refused.
+
+## Known limits (after Phase 6)
 
 - The AI commit message always uses Claude Code (haiku), even in a project whose sessions use opencode: opencode has no one-shot
   run that stays out of the user's session list.
@@ -201,31 +235,35 @@ Prerequisites: a project with past Claude Code conversations (any `claude` run i
 - "Files changed" is a unified diff (no side-by-side); a line comment can only go on a line that is in the patch.
 - Worktrees made outside Yuri are picked up at daemon start and on "Sync worktrees", not by a file watcher.
 - The typed `commit_made` event (spec §5.8 events bus) is not emitted yet; the bus itself is not built.
-- Parity gaps after Phase 5 (daemon support exists unless noted, no UI): drag-reordering projects and sessions, creating/editing project
-  groups and their gradients, project badges and the home project, chat retract (`ide_chat_retract`), the command palette (⌘⇧P), project
-  picker (⌘O) and session picker (⌘⇧O), pushing a session name back to Claude (`/rename`), opencode plan limits.
+- Retract, effort, the context view and background tasks are Claude chat only (opencode has its own model variants and no task API the
+  IDE uses). Chat attachments (images) and slash-command completion in the composer are not built.
+- A session is dragged within its project only (moving one to another project is the agent control tool `move_session`, Claude only).
+  Drag-and-drop has unit tests for where things land; the drag itself is checked by hand.
 - Usage shows no dollars for Claude Code (its transcripts carry none and Yuri does not price models); IDE work is not booked in Yuri's spend
   ledger (that ledger gates Yuri's own work against her daily budget).
-- Claude plan limits use the Agent SDK's experimental usage call; when it changes or is unavailable the view says so.
+- Claude plan limits use the Agent SDK's experimental usage call; when it changes or is unavailable the view says so. opencode limits use
+  its experimental `usage.limits`, asked for the folder of an IDE opencode session (else the first project).
 - opencode extensions are read-only (opencode has no install CLI); its MCP list is read from `opencode.json(c)`, not the running service.
-- History search scans transcripts on each query (fast enough for hundreds of sessions, not indexed).
-- Main's `ide-trash` checks only that a path is deep enough and not the home folder or above (the daemon names every path it asks to
-  trash: project files, a history transcript, a user skill or agent). A compromised renderer could move other deep paths to the Trash
-  (recoverable from the Trash). A main-side allow-list of granted paths is the fix, not built.
+- History search scans transcripts on each query (fast enough for hundreds of sessions, not indexed). Home's history is the home folder's
+  own Claude conversations only (not every folder under it).
+- `ide-trash`: the allow-list is every registered project that is at least three folders deep and not the home folder or above it (main
+  re-checks this), a worktree only inside its parent's folder, never `~/.yuri`. Adding a folder as a project still makes its contents
+  trashable, and the renderer can already open a shell, so this is defence in depth, not a hard boundary. Home is never on the list.
+- The IDE's file API never writes inside `~/.yuri`, and in Home never writes a top-level dot entry (`.ssh`, `.claude`, `.config`, shell
+  rc files): "Yuri IDE doesn't change that file". Reads are not restricted.
+- A team member started in a folder Claude has not trusted waits on Claude's trust prompt: the team's first message is held (and the
+  session shows "needs you") until you answer it in that member's terminal view. Yuri never answers it for you.
+- Home is a project whose tree is the whole home folder: agent control in a Home session (terminals, worktrees, sessions) is scoped to the
+  home folder, as in the reference. Every call still needs that session's token.
 - Team members are Claude Code terminal sessions only (as in the reference); opencode sessions get the control tools but not the team
   tools. opencode's client MCP is per folder, so the user's OWN opencode sessions in a folder that has an IDE opencode session also
   list the `yuri-ide_*` tools (every call from them is refused).
 - The control bearer lives in the session's environment, so any process of the same user can read it (`ps -E`) and act as that
   session within its project tree. Same trust boundary as the user's own agents; the socket itself is 0600.
-- A grant is revoked when Yuri stops a session; a session whose process dies on its own keeps its (now unused) grant in the host
-  until the session is started again or the host restarts.
-- `create_terminal`'s `cwd` is checked lexically, so a symlink inside the project can point a terminal elsewhere (it is never
-  auto-allowed, and a shell can `cd` anyway).
+- A grant is revoked when Yuri stops a session and when its agent's process exits (a terminal session); a chat session's grant lasts
+  until it is closed.
+- The harness brief lists the repo's and the user's own skills, not plugin skills.
 - The task tab's panes swap by drag but do not resize; the reference's resizable row/column is not built.
 - `move_session` carries Claude Code conversations only (it copies the transcript to the new folder's slug); opencode sessions
   cannot be moved.
-- The harness brief lists the repo's and the user's own skills; plugin skills come with Phase 5's installed-items view.
-- The live checks were: the host + proxy socket path end to end (granted token works, a wrong token gets no tools) and real Claude
-  Code (haiku) expanding the `--mcp-config` placeholders and calling a tool through the proxy. The team flow itself, the opencode
-  client MCP and the task UI have unit tests only.
-- The manual walk above (and Phases 1–4's) has not been run in the app; only the automated checks and a live, read-only `gh` smoke (see the build log).
+- The manual walks above (§1–§11) have not been run in the app; Phase 6's live checks are in the build log.
