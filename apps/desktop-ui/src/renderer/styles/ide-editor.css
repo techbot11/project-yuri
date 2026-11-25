@@ -146,3 +146,5 @@ select.ide-files-project option { background: var(--panel); }
 .ide-worktree-row .ide-project-name { font-weight: 500; font-size: 12px; color: var(--mut); }
 .ide-worktree-mark { width: 8px; color: var(--dim); font-size: 11px; }
 .ide-worktree .ide-session { padding-left: 40px; }
+.ide-qo-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin-left: auto; }
+.ide-qo-kbd { font: inherit; font-size: 10px; color: var(--mut); border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; }

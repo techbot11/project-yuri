@@ -28,7 +28,12 @@ export default function Sidebar() {
   useEffect(() => {
     const on = (e: Event) => { const p = useIdeStore.getState().state?.projects.find((x) => x.id === (e as CustomEvent<string>).detail); if (p) setNewFor(p) }
     window.addEventListener('yuri-ide-new-session', on)
-    return () => window.removeEventListener('yuri-ide-new-session', on)
+    // The command palette's "Add project folder…" and "New group…".
+    const add = () => { void addProjectRef.current() }
+    const group = () => { useIdeWorkspace.getState().setSidebarTab('sessions'); setGroupDialog({}) }
+    window.addEventListener('yuri-ide-add-project', add)
+    window.addEventListener('yuri-ide-new-group', group)
+    return () => { window.removeEventListener('yuri-ide-new-session', on); window.removeEventListener('yuri-ide-add-project', add); window.removeEventListener('yuri-ide-new-group', group) }
   }, [])
   const [menu, setMenu] = useState<{ x: number; y: number; project: IdeProject } | null>(null)
   const [sessionMenu, setSessionMenu] = useState<{ x: number; y: number; session: IdeSession } | null>(null)
@@ -85,12 +90,15 @@ export default function Sidebar() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
+  const addProjectRef = useRef<() => Promise<void>>(async () => {})
   const addProject = async () => {
     setError(null)
     const path = await ideNative().pickFolder?.()
     if (!path) return
     try { await ideRequest('ide_projects_add', { path }) } catch (e) { setError((e as Error).message) }
   }
+
+  addProjectRef.current = addProject
 
   const importFile = async () => {
     setError(null); setNotice(null)

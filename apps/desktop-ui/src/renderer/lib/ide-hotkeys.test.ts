@@ -22,6 +22,8 @@ describe('ide-hotkeys', () => {
     expect(r.bindings.history).toBe('')
     expect(r.conflicts).toEqual([['zenMode', 'toggleLeftSidebar']])
     expect(resolveHotkeys().conflicts).toEqual([])
+    const b = resolveHotkeys().bindings
+    expect([b.commandPalette, b.projectPicker, b.sessionPicker]).toEqual(['Mod+Shift+P', 'Mod+O', 'Mod+Shift+O'])
   })
 
   it('pretty-prints and records bindings', () => {

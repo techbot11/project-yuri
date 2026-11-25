@@ -8,6 +8,8 @@ import { avatarCalm } from '../../lib/ide-avatar'
 import Avatar from '../shell/Avatar'
 import Sidebar from './Sidebar'
 import QuickOpen from './QuickOpen'
+import Palette from './Palette'
+import type { PaletteCommand } from '../../lib/ide-palette'
 import GitPanel from './GitPanel'
 import { RunScriptPalette, TerminalDock } from './TerminalPanel'
 import { useFocusProjectId } from './FilesView'
@@ -15,7 +17,7 @@ import { useIdeWorkspace, workspaceTabs } from '../../stores/ideWorkspace'
 import { NewTaskDialog, RoleLibrary } from './team/NewTaskDialog'
 import ShortcutsDialog from './extras/ShortcutsDialog'
 import SettingsDialog from './extras/SettingsDialog'
-import { digitOf, matchHotkey, resolveHotkeys } from '../../lib/ide-hotkeys'
+import { IDE_HOTKEYS, digitOf, matchHotkey, resolveHotkeys } from '../../lib/ide-hotkeys'
 import { anyWorking, badgeCount, notifyFor } from '../../lib/ide-notify'
 import { ideNative, sidebarModel } from '../../lib/ide-sidebar'
 import { ideRequest } from '../../lib/ide-messages'
@@ -46,6 +48,9 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
   const needs = useIdeStore((s) => s.approvals.length)
   const focusProjectId = useFocusProjectId()
   const [quickOpen, setQuickOpen] = useState<string | null>(null)
+  const [palette, setPalette] = useState<'commands' | 'projects' | 'sessions' | null>(null)
+  // The current shortcut actions, so the palette runs exactly what the keys do.
+  const actionsRef = useRef<Record<string, (e: KeyboardEvent) => void>>({})
   const [scripts, setScripts] = useState(false)
   const dock = useIdeWorkspace((s) => s.terminalDock)
   const setDock = useIdeWorkspace((s) => s.setTerminalDock)
@@ -101,7 +106,11 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
       shortcuts: () => setDialog('shortcuts'),
       settings: () => setDialog('settings'),
       history: () => setDialog('history'),
+      commandPalette: () => setPalette('commands'),
+      projectPicker: () => setPalette('projects'),
+      sessionPicker: () => setPalette('sessions'),
     }
+    actionsRef.current = actions
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
       for (const [id, run] of Object.entries(actions)) {
@@ -149,6 +158,16 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
         <button type="button" className="ide-status-btn" onClick={() => setDock(!dock)} aria-pressed={dock} title="Toggle terminal panel (⌃`)">Terminals</button>
         {needs ? <span className="ide-status-needs">{needs} waiting on you</span> : null}
       </footer>
+      {palette && (
+        <Palette mode={palette} focusProjectId={focusProjectId} onClose={() => setPalette(null)}
+          commands={paletteCommands(actionsRef.current, resolveHotkeys(hotkeyOverrides ?? {}).bindings, {
+            plans: () => useIdeWorkspace.getState().open({ kind: 'plans' }), usage: () => setDialog('usage'), extensions: () => setDialog('extensions'),
+            roles: () => setDialog('roles'), addProject: () => window.dispatchEvent(new Event('yuri-ide-add-project')),
+            newGroup: () => window.dispatchEvent(new Event('yuri-ide-new-group')), backToYuri: () => setMode('yuri'),
+          })}
+          onProject={(p) => void ideRequest('ide_settings_update', { patch: { activeProjectId: p.id } }).catch(() => {})}
+          onSession={(s) => { useIdeStore.getState().setActiveSession(s.id); useIdeWorkspace.getState().open({ kind: 'session', sessionId: s.id }) }} />
+      )}
       {quickOpen && <QuickOpen projectId={quickOpen} onClose={() => setQuickOpen(null)} />}
       {scripts && <RunScriptPalette projectId={focusProjectId} onClose={() => setScripts(false)} />}
       {newTaskFor && <NewTaskDialog projectId={newTaskFor} onClose={() => setNewTaskFor(null)} />}
@@ -251,4 +270,22 @@ function YuriPanel({ displayState, onToggleConnection, onSendText }: { displaySt
       </form>
     </div>
   )
+}
+
+/** Every shortcut action (except the 1–9 ones) plus the views that only have a menu entry. */
+function paletteCommands(actions: Record<string, (e: KeyboardEvent) => void>, bindings: Record<string, string>, extra: Record<string, () => void>): PaletteCommand[] {
+  const skip = new Set(['projectByIndex', 'sessionByIndex', 'commandPalette'])
+  const fromKeys: PaletteCommand[] = IDE_HOTKEYS.filter((h) => !skip.has(h.id) && actions[h.id]).map((h) => ({
+    id: h.id, label: h.label, group: h.group, ...(bindings[h.id] ? { hotkey: bindings[h.id] } : {}), run: () => actions[h.id]!(new KeyboardEvent('keydown')),
+  }))
+  const more: PaletteCommand[] = [
+    { id: 'plans', label: 'Plans', group: 'App', keywords: ['agent plans'], run: extra.plans! },
+    { id: 'usage', label: 'Usage and plan limits', group: 'App', keywords: ['tokens', 'cost', 'limits'], run: extra.usage! },
+    { id: 'extensions', label: 'Extensions', group: 'App', keywords: ['skills', 'plugins', 'mcp', 'marketplace'], run: extra.extensions! },
+    { id: 'roles', label: 'Team roles', group: 'Sessions', keywords: ['role library', 'team'], run: extra.roles! },
+    { id: 'addProject', label: 'Add project folder…', group: 'Projects', run: extra.addProject! },
+    { id: 'newGroup', label: 'New group…', group: 'Projects', run: extra.newGroup! },
+    { id: 'backToYuri', label: 'Back to Yuri', group: 'App', ...(bindings.backToYuri ? { hotkey: bindings.backToYuri } : {}), run: extra.backToYuri! },
+  ]
+  return [...fromKeys.filter((c) => c.id !== 'backToYuri'), ...more]
 }
