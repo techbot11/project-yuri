@@ -80,11 +80,11 @@ describe('PtyManager', () => {
 
 describe('PtyManager.deliverMessage', () => {
   function status() {
-    const s = { working: false, awaitingInput: false, menu: false, events: 0, wake: [] as Array<() => void> };
+    const s = { working: false, awaitingInput: false, menu: false, events: 0, lastEventAt: 0, wake: [] as Array<() => void> };
     return {
       s,
       st: {
-        snapshot: () => ({ working: s.working, awaitingInput: s.awaitingInput, tool: null, lastEventAt: 0 }),
+        snapshot: () => ({ working: s.working, awaitingInput: s.awaitingInput, tool: null, lastEventAt: s.lastEventAt }),
         atMenu: () => s.menu,
         waitForEvent: (_id: string, ms: number) => new Promise<void>((r) => { s.wake.push(r); setTimeout(r, ms); }),
       },
@@ -115,6 +115,19 @@ describe('PtyManager.deliverMessage', () => {
     s.menu = false; s.awaitingInput = false;
     await p;
     expect(typed(pty)).toContain('1 approve');
+  });
+
+  it('deliver never answers Claude\'s folder-trust prompt; it waits while the prompt is on screen and says the session needs you', async () => {
+    const { pty, mgr, events } = setup() as any;
+    const { s, st } = status();
+    pty.emit('\x1b[2mAccessing workspace:\x1b[0m /tmp/x\r\n Quick safety check: Is this a project you created or one you trust?\r\n ❯ 1. No, exit\r\n   2. Yes, I trust this folder\r\n Enter to confirm · Esc to cancel');
+    const p = mgr.deliverMessage('s1', 'Start this task.', 'first', st, { ...opts, readyMs: 5 });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(typed(pty)).not.toContain('Start this task.');
+    expect(events.some((e: any) => e.event === 'status' && e.sessionId === 's1' && e.status.awaitingInput)).toBe(true);
+    s.lastEventAt = 1;   // the user said yes in the terminal: Claude starts and its first hook event arrives
+    await p;
+    expect(typed(pty)).toContain('Start this task.');
   });
 
   it('deliver first waits for the first event', async () => {

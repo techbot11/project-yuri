@@ -25,7 +25,7 @@ export interface PtyLike {
 export type PtySpawn = (file: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; cols: number; rows: number }) => PtyLike;
 /** What delivery needs from the status projection (events.ts StatusProjection). */
 export interface DeliveryStatus {
-  snapshot(sessionId: string): { working: boolean; awaitingInput: boolean };
+  snapshot(sessionId: string): { working: boolean; awaitingInput: boolean; lastEventAt?: number };
   atMenu(sessionId: string): boolean;
   waitForEvent(sessionId: string, timeoutMs: number): Promise<void>;
 }
@@ -140,6 +140,13 @@ export class PtyManager {
       if (!alive()) return;
       if (mode === 'first') {
         await st.waitForEvent(sessionId, t.readyMs);
+        // Claude asks whether to trust a new folder before it starts (no hook runs until then). Typed text and its
+        // Enter would answer that prompt ("No, exit" is the default), so wait for the user to answer it.
+        if (!st.snapshot(sessionId).lastEventAt && trustPromptShown(this.replay(sessionId))) {
+          this.deps.emit({ event: 'status', sessionId, status: { working: false, awaitingInput: true, tool: null, lastEventAt: Date.now() } });
+          while (alive() && !st.snapshot(sessionId).lastEventAt) await sleep(t.pollMs);
+          if (!alive()) return;
+        }
         await sleep(t.settleMs);
       } else {
         const deadline = Date.now() + t.maxWaitMs;
@@ -175,6 +182,12 @@ export class PtyManager {
   replay(sessionId: string): string { return this.runtimes.get(sessionId)?.buffer ?? ''; }
 
   live(): string[] { return [...this.runtimes.keys()]; }
+}
+
+/** True when Claude Code's folder-trust question is in the newest screen output (ANSI stripped). */
+export function trustPromptShown(buffer: string): boolean {
+  const tail = buffer.slice(-6000).replace(/\x1b(\[[0-9;?]*[A-Za-z]|\][^\x07]*\x07|[78])/g, '').replace(/\s+/g, '');
+  return /trustthisfolder|projectyoucreatedoroneyoutrust|doyoutrustthefiles/i.test(tail);
 }
 
 /**
