@@ -14,7 +14,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { LineDecoder } from './protocol';
+import { LineDecoder, type HostEvent } from './protocol';
 
 export interface ControlCall { callId: string; sessionId: string; tool: string; args: Record<string, unknown> }
 export type ControlResult = { ok: true; result: unknown } | { ok: false; error: string };
@@ -42,6 +42,14 @@ export class ControlGrants {
     if (!want) return false;
     return timingSafeEqual(createHash('sha256').update(token).digest(), want);
   }
+}
+
+/**
+ * A session whose agent exits on its own (crash, /exit, killed) loses its grant at once: the daemon may be
+ * down or never notice, and a stale bearer must not keep working until the host restarts.
+ */
+export function revokeOnExit(grants: ControlGrants, e: HostEvent): void {
+  if (e.event === 'pty_exit') grants.revoke(e.sessionId);
 }
 
 interface Pending {

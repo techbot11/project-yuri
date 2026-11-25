@@ -6,7 +6,7 @@
 // auto-allowed: the session's own permission prompt decides them, as it would its Bash tool.
 
 import type { IdeProject, IdeTerminal } from '@yuri/shared-types';
-import { clampToRoot } from '../paths';
+import { realInside } from '../paths';
 import type { ControlTool, ToolCtx } from './dispatch';
 import { fail, inScope, outputLimit, requireStr, scopedProject, scopedTerminal, str } from './scope';
 
@@ -86,8 +86,8 @@ export function buildTerminalTools(): ControlTool[] {
         const mine = ctx.svc.state().terminals.filter((t) => ctx.agentTerminals.has(t.id) && inScope(ctx.scope, t.projectId) && live.has(t.id)).length;
         if (mine >= MAX_AGENT_TERMINALS) fail(`This project already has ${mine} agent-opened terminals running, which is the limit. Close some with close_terminal before opening more.`);
         const cwdArg = str(args, 'cwd');
-        const cwd = cwdArg ? clampToRoot(project.path, cwdArg) : project.path;
-        if (!cwd) fail(`"cwd" must be inside the project (${project.path}).`);
+        const cwd = cwdArg ? realInside(project.path, cwdArg) : project.path;
+        if (!cwd) fail(`"cwd" must be an existing folder inside the project (${project.path}).`);
         const command = str(args, 'command');
         const name = (str(args, 'name') ?? command)?.slice(0, 80);
         const t = await ctx.svc.createTerminal({ projectId: project.id, cwd: cwd!, ...(name ? { name } : {}), ...(command ? { command: asSingleCommand(command) } : {}) });

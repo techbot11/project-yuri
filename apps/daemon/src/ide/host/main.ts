@@ -9,7 +9,7 @@ import { startClaudeChat, type ApprovalAnswer, type ChatHooks, type ClaudeChatOp
 import os from 'node:os';
 import { idePaths } from '../paths';
 import { ChatManager } from './chat-manager';
-import { ControlGrants, startControlServer } from './control-server';
+import { ControlGrants, revokeOnExit, startControlServer } from './control-server';
 import { EventsTail, StatusProjection } from './events';
 import { PtyManager, ensureSpawnHelperExecutable, type PtySpawn } from './pty-manager';
 import type { HostEvent } from './protocol';
@@ -25,7 +25,8 @@ async function main(): Promise<void> {
     nodePty.spawn(file, args, { name: 'xterm-256color', cwd: o.cwd, env: o.env as Record<string, string>, cols: o.cols, rows: o.rows });
 
   let broadcast: (e: HostEvent) => void = () => {};
-  const ptys = new PtyManager({ spawn, emit: (e) => broadcast(e) });
+  const grants = new ControlGrants();
+  const ptys = new PtyManager({ spawn, emit: (e) => { revokeOnExit(grants, e); broadcast(e); } });
   const chats = new ChatManager({ emit: (e) => broadcast(e) });
   const status = new StatusProjection();
   const paths = idePaths();
@@ -48,7 +49,6 @@ async function main(): Promise<void> {
 
   // The agent control socket: calls are checked here and run in the daemon once it says it is ready
   // (`control.ready`), so a call is never pushed to a daemon still building its service.
-  const grants = new ControlGrants();
   let daemonReady = false;
   const control = await startControlServer({
     sockPath: process.env.YURI_IDE_CONTROL_SOCK ?? paths.controlSock,

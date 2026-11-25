@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { IdeStore, openDb, type DB } from '@yuri/memory-engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The fake project folders here do not exist on disk; realInside's symlink checks have their own test (paths.test.ts).
+vi.mock('../paths', async (orig) => { const m = await orig<typeof import('../paths')>(); return { ...m, realInside: (r: string, p: string) => m.clampToRoot(r, p) }; });
 import { claudeAdapter } from '../agents/claude-launcher';
 import { IdeAdapterRegistry, plainAdapter } from '../agents/core';
 import { IdeService } from '../service';

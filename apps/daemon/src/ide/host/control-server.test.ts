@@ -159,3 +159,18 @@ describe('control server', () => {
   });
 });
 
+
+describe('revokeOnExit', () => {
+  it('drops the grant of a session whose PTY exits, and only on exit', async () => {
+    const { revokeOnExit } = await import('./control-server');
+    const g = new ControlGrants();
+    const tok = 'secret-token';
+    g.grant('s1', createHash('sha256').update(tok).digest('hex'));
+    revokeOnExit(g, { event: 'pty_data', sessionId: 's1', data: 'x' });
+    expect(g.check('s1', tok)).toBe(true);
+    revokeOnExit(g, { event: 'pty_exit', sessionId: 's2', code: 0 });
+    expect(g.check('s1', tok)).toBe(true);
+    revokeOnExit(g, { event: 'pty_exit', sessionId: 's1', code: 1 });
+    expect(g.check('s1', tok)).toBe(false);
+  });
+});
