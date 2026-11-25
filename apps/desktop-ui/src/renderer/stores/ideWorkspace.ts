@@ -18,6 +18,11 @@ export interface IdeWorkspaceState {
   setSidebarTab(tab: 'sessions' | 'files'): void
   searchFocus: number
   focusSearch(): void
+  /** The bottom terminal panel: open or not, and the terminal it shows per project. */
+  terminalDock: boolean
+  setTerminalDock(open: boolean): void
+  dockTerminal: Record<string, string>
+  showTerminal(projectId: string, terminalId: string): void
 }
 
 let opener: ((req: OpenRequest) => void) | null = null
@@ -44,4 +49,8 @@ export const useIdeWorkspace = create<IdeWorkspaceState>((set) => ({
   setSidebarTab: (sidebarTab) => set({ sidebarTab }),
   searchFocus: 0,
   focusSearch: () => set((s) => ({ sidebarTab: 'files', searchFocus: s.searchFocus + 1 })),
+  terminalDock: false,
+  setTerminalDock: (terminalDock) => set({ terminalDock }),
+  dockTerminal: {},
+  showTerminal: (projectId, terminalId) => set((s) => ({ terminalDock: true, dockTerminal: { ...s.dockTerminal, [projectId]: terminalId } })),
 }))

@@ -160,3 +160,30 @@
 .ide-chip button { border: 0; background: transparent; color: var(--mut); cursor: pointer; font-size: 12px; }
 .ide-chip button:hover { color: var(--acc); }
 .ide-notice { margin: 6px 12px; padding: 6px 8px; border-radius: 6px; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line2); }
+
+/* Phase 3: the bottom terminal panel, its toggle, and the run-script palette. */
+.ide-titlebar .ide-back + .ide-back { margin-left: -4px; }
+.ide-titlebar .ide-title + .ide-back { margin-left: auto; }
+.ide-main-work { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ide-main-dock { flex: 0 0 280px; min-height: 0; border-top: 1px solid var(--line); background: var(--panel); }
+.ide-status-btn { font: inherit; font-size: 11px; color: var(--mut); background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0 6px; cursor: pointer; }
+.ide-status-btn:hover, .ide-status-btn[aria-pressed="true"] { color: var(--acc); border-color: var(--line2); }
+.ide-dock { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; min-height: 0; }
+.ide-dock-rail { border-right: 1px solid var(--line); overflow: auto; }
+.ide-dock-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.ide-dock-item { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 12px; font-size: 12px; cursor: pointer; }
+.ide-dock-item:hover { background: var(--panel2); }
+.ide-dock-item[data-active] { background: var(--panel2); box-shadow: inset 2px 0 0 var(--acc); }
+.ide-dock-icon { font-family: var(--mono); font-size: 10px; color: var(--mut); width: 16px; }
+.ide-dock-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-dock-item input { flex: 1; min-width: 0; font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--acc); border-radius: 4px; padding: 1px 4px; }
+.ide-dock-item .ide-icon-btn { visibility: hidden; }
+.ide-dock-item:hover .ide-icon-btn { visibility: visible; }
+.ide-palette { width: 560px; max-height: 70vh; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 18px 48px rgba(0, 0, 0, .5); align-self: start; margin-top: 12vh; }
+.ide-palette > input { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.ide-palette > input:focus { outline: none; border-color: var(--acc); }
+.ide-palette-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; padding: 0 2px; }
+.ide-palette-list { overflow: auto; display: flex; flex-direction: column; }
+.ide-palette-list button { display: flex; align-items: baseline; gap: 10px; font: inherit; font-size: 13px; text-align: left; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; min-width: 0; }
+.ide-palette-list button[data-active] { background: var(--panel2); }
+.ide-palette-name { flex: none; }

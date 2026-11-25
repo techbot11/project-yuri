@@ -9,6 +9,7 @@ import Avatar from '../shell/Avatar'
 import Sidebar from './Sidebar'
 import QuickOpen from './QuickOpen'
 import GitPanel from './GitPanel'
+import { RunScriptPalette, TerminalDock } from './TerminalPanel'
 import { useFocusProjectId } from './FilesView'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 
@@ -34,10 +35,14 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
   const needs = useIdeStore((s) => s.approvals.length)
   const focusProjectId = useFocusProjectId()
   const [quickOpen, setQuickOpen] = useState<string | null>(null)
+  const [scripts, setScripts] = useState(false)
+  const dock = useIdeWorkspace((s) => s.terminalDock)
+  const setDock = useIdeWorkspace((s) => s.setTerminalDock)
 
-  // ⌘P quick open, ⌘⇧F search in files (the reference's keys).
+  // ⌘P quick open, ⌘⇧F search in files (the reference's keys); ⌃` toggles the terminal panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && e.key === '`') { e.preventDefault(); useIdeWorkspace.getState().setTerminalDock(!useIdeWorkspace.getState().terminalDock); return }
       if (!e.metaKey || e.altKey || e.ctrlKey) return
       const k = e.key.toLowerCase()
       if (k === 'p' && !e.shiftKey && focusProjectId) { e.preventDefault(); setQuickOpen(focusProjectId) }
@@ -51,18 +56,24 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
     <div className="ide">
       <header className="ide-titlebar">
         <span className="ide-title">Yuri IDE{session ? <span className="ide-title-session"> · {session.name}</span> : null}</span>
+        <button type="button" className="ide-back" onClick={() => setScripts(true)} title="Run a project script in a terminal">Run Script…</button>
         <button type="button" className="ide-back" onClick={() => setMode('yuri')} title="Back to Yuri (⌘⇧Y)">Yuri</button>
       </header>
       <div className="ide-body">
         <aside className="ide-sidebar">{sidebar ?? <Sidebar />}</aside>
-        <main className="ide-main">{main ?? <Suspense fallback={<div className="ide-empty">Opening the editor…</div>}><Workspace /></Suspense>}</main>
+        <main className="ide-main" data-dock={dock ? '' : undefined}>
+          <div className="ide-main-work">{main ?? <Suspense fallback={<div className="ide-empty">Opening the editor…</div>}><Workspace /></Suspense>}</div>
+          {dock && <div className="ide-main-dock"><TerminalDock projectId={focusProjectId} /></div>}
+        </main>
         <aside className="ide-panel">{panel ?? <GitPanel />}</aside>
       </div>
       <footer className="ide-statusbar">
         <span>{workingCount ? `${workingCount} working` : 'Idle'}</span>
+        <button type="button" className="ide-status-btn" onClick={() => setDock(!dock)} aria-pressed={dock} title="Toggle terminal panel (⌃`)">Terminals</button>
         {needs ? <span className="ide-status-needs">{needs} waiting on you</span> : null}
       </footer>
       {quickOpen && <QuickOpen projectId={quickOpen} onClose={() => setQuickOpen(null)} />}
+      {scripts && <RunScriptPalette projectId={focusProjectId} onClose={() => setScripts(false)} />}
       <IdeAvatar displayState={displayState} working={workingCount > 0} needsYou={needs > 0} onToggleConnection={onToggleConnection} onSendText={onSendText} />
     </div>
   )
