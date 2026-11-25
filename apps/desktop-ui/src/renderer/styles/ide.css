@@ -159,3 +159,4 @@
 .ide-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line2); }
 .ide-chip button { border: 0; background: transparent; color: var(--mut); cursor: pointer; font-size: 12px; }
 .ide-chip button:hover { color: var(--acc); }
+.ide-notice { margin: 6px 12px; padding: 6px 8px; border-radius: 6px; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line2); }

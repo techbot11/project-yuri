@@ -19,7 +19,10 @@
 //   ide_pty {sessionId, data} / ide_chat {sessionId, items} (subscribers) · ide_chat_queue · ide_approval
 //   ide_approval_resolved · ide_opencode {available} · ide_session_exit
 
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ChatItem } from '@yuri/shared-types';
+import { importReferenceState } from './import';
 import { IdeError, type IdeService } from './service';
 
 export const IDE_TYPES: ReadonlySet<string> = new Set([
@@ -30,6 +33,7 @@ export const IDE_TYPES: ReadonlySet<string> = new Set([
   'ide_subscribe', 'ide_unsubscribe', 'ide_pty_input', 'ide_pty_resize',
   'ide_chat_send', 'ide_chat_queue', 'ide_chat_send_now', 'ide_chat_queue_remove', 'ide_chat_retract', 'ide_chat_interrupt',
   'ide_chat_models', 'ide_chat_set_permission_mode', 'ide_chat_set_model', 'ide_approval_respond', 'ide_settings_update',
+  'ide_import',
 ]);
 
 const FLUSH_MS = 16;
@@ -125,6 +129,20 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
     case 'ide_chat_set_model': run(() => svc.setModel(sid, payload.value ?? null)); break;
     case 'ide_approval_respond': run(() => svc.respondApproval(str(payload.id), payload.answer)); break;
     case 'ide_settings_update': run(() => { const s = store.updateSettings(payload.patch ?? {}); svc.changed(); return s; }); break;
+    // The user picked this file in the native dialog; it is only read.
+    case 'ide_import': run(() => {
+      const p = str(payload.path);
+      if (!path.isAbsolute(p) || fs.statSync(p).size > 5_000_000) throw new IdeError('bad_request', 'Pick the state file to import');
+      let raw: unknown;
+      try { raw = JSON.parse(fs.readFileSync(p, 'utf8')); } catch { throw new IdeError('bad_request', 'That file is not a projects file'); }
+      try {
+        const r = importReferenceState(raw, store, (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+        svc.changed();
+        return r;
+      } catch (e) {
+        throw (e as Error).message === 'not_a_state_file' ? new IdeError('bad_request', 'That file is not a projects file') : e;
+      }
+    }); break;
   }
   return true;
 }

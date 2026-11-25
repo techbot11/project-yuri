@@ -15,12 +15,25 @@ export default function Sidebar() {
   const setActive = useIdeStore((s) => s.setActiveSession)
   const [newFor, setNewFor] = useState<IdeProject | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const addProject = async () => {
     setError(null)
     const path = await ideNative().pickFolder?.()
     if (!path) return
     try { await ideRequest('ide_projects_add', { path }) } catch (e) { setError((e as Error).message) }
+  }
+
+  const importFile = async () => {
+    setError(null); setNotice(null)
+    const path = await ideNative().pickFile?.()
+    if (!path) return
+    try {
+      const r = await ideRequest<{ projects: number; groups: number; sessions: number; unavailable: number; skipped: { path: string; reason: string }[] }>('ide_import', { path })
+      setNotice(`Imported ${r.projects} projects, ${r.groups} groups and ${r.sessions} sessions.`
+        + (r.unavailable ? ` ${r.unavailable} sessions use an agent Yuri can't run yet (kept, archived).` : '')
+        + (r.skipped.length ? ` Skipped ${r.skipped.length}: ${r.skipped.map((s) => `${s.path} (${s.reason})`).join(', ')}.` : ''))
+    } catch (e) { setError((e as Error).message) }
   }
 
   if (!state) return <div className="ide-empty">Connecting to Yuri…</div>
@@ -30,9 +43,13 @@ export default function Sidebar() {
     <div className="ide-side">
       <div className="ide-side-head">
         <span>Projects</span>
-        <button type="button" className="ide-icon-btn" onClick={addProject} title="Add a project folder" aria-label="Add project">+</button>
+        <span>
+          <button type="button" className="ide-icon-btn" onClick={importFile} title="Import projects from file…" aria-label="Import projects from file">⇣</button>
+          <button type="button" className="ide-icon-btn" onClick={addProject} title="Add a project folder" aria-label="Add project">+</button>
+        </span>
       </div>
       {error && <div className="ide-error" role="alert">{error}</div>}
+      {notice && <div className="ide-notice" role="status">{notice}</div>}
       {groups.length === 0 && <div className="ide-empty">Add a project folder to start a session.</div>}
       {groups.map((g) => (
         <section key={g.group?.id ?? 'ungrouped'} className="ide-group">
