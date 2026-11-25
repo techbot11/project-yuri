@@ -29,6 +29,11 @@ export class ControlDispatcher {
     this.byName = new Map(this.tools.map((t) => [t.name, t]));
   }
 
+  /** Every tool's listing, for a client that cannot ask per caller (opencode's client MCP). */
+  catalog(o: { team?: boolean } = {}): { name: string; description: string; inputSchema: Record<string, unknown> }[] {
+    return this.tools.filter((t) => o.team !== false || !t.name.startsWith('team_')).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  }
+
   /** What `tools/list` shows this caller (team tools only to team members; none to strangers). */
   list(callerSessionId: string, o: { team?: boolean } = {}): { name: string; description: string; inputSchema: Record<string, unknown> }[] {
     if (!this.svc.session(callerSessionId)) return [];

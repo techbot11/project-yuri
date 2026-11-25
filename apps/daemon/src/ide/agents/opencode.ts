@@ -110,6 +110,8 @@ export class OpencodeIdeAdapter {
   /** The opencode sessions the IDE owns (opencode id → IDE session id). */
   owns(map: ReadonlyMap<string, string>): void { this.owned = new Map(map); }
   ownedIds(): ReadonlySet<string> { return new Set(this.owned.keys()); }
+  /** The IDE session that owns an opencode session id (agent control from opencode's client MCP). */
+  ideSessionFor(nativeId: string): string | null { return this.owned.get(nativeId) ?? null; }
 
   async replyPermission(nativeId: string, reply: 'once' | 'always' | 'reject'): Promise<boolean> {
     const sessionID = this.nativeSession.get(nativeId);

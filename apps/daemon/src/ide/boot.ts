@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OpenCode } from '@opencode/client';
+import { connectClientMcp } from '@opencode/client/mcp';
 import { Service } from '@opencode/client/service';
 import { IdeStore } from '@yuri/memory-engine';
 import { findExecutable } from '../system-path';
@@ -15,6 +16,7 @@ import { claudeAdapter } from './agents/claude-launcher';
 import { IdeAdapterRegistry, plainAdapter } from './agents/core';
 import { OpencodeIdeAdapter, opencodeAdapter } from './agents/opencode';
 import { ControlDispatcher } from './control/dispatch';
+import { OpencodeControlBridge, type ConnectClientMcp } from './control/opencode-mcp';
 import { TaskLog } from './team/log';
 import { TeamOrchestrator } from './team/orchestrator';
 import { buildTeamTools } from './team/team-tools';
@@ -37,6 +39,12 @@ export function resolveIdePluginDir(here = HERE): string | null {
 /** The host bundle: next to the daemon bundle, or the workspace build when the daemon runs from src. */
 export function resolveHostScript(here = HERE): string | null {
   return firstExisting([path.join(here, 'yuri-ide-host.cjs'), path.join(here, '..', 'dist', 'yuri-ide-host.cjs'), path.join(here, '..', '..', 'dist', 'yuri-ide-host.cjs')]);
+}
+
+/** The user's opencode service endpoint (url + auth headers) for the client-MCP connection; null while it is down. */
+async function userServiceEndpoint(): Promise<{ url: string; headers: Record<string, string> } | null> {
+  const ep: any = await Service.discover({ version: (v: string) => Number(String(v).split('.')[0]) >= 2 }).catch(() => null);
+  return ep ? { url: ep.url, headers: (Service.headers(ep) ?? {}) as Record<string, string> } : null;
 }
 
 /** The user's own opencode v2 service, discovered like the notch's watcher does; null while it is down. */
@@ -93,6 +101,12 @@ export async function startIde(d: {
     const team = new TeamOrchestrator({ svc: service, log: new TaskLog(paths.tasksDir, (message) => d.broadcast({ type: 'ide_task_message', message })) });
     service.team = team;
     service.control = new ControlDispatcher(service, buildTeamTools(team), d.log);
+    const bridge = new OpencodeControlBridge({
+      connect: connectClientMcp as unknown as ConnectClientMcp, endpoint: userServiceEndpoint,
+      ideSessionFor: (id) => opencode.ideSessionFor(id), dispatcher: () => service?.control ?? null, log: d.log,
+    });
+    service.opencodeBridge = bridge;
+    service.syncOpencode();
     const editor = new IdeEditor({
       root: (id) => service?.state().projects.find((p) => p.id === id)?.path ?? null,
       broadcast: d.broadcast, lspDir: paths.lspDir,
@@ -103,7 +117,7 @@ export async function startIde(d: {
     const svc = service;
     // Worktrees made or removed outside Yuri (a terminal, another app) show up / go away. Read-only git.
     void svc.syncWorktrees(null).catch((e) => d.log(`ide: worktree sync failed: ${(e as Error).message}`));
-    return { ok: true, service: svc, stop: () => { editor.dispose(); team.dispose(); svc.dispose(); opencode.stop(); host.close(); } };
+    return { ok: true, service: svc, stop: () => { editor.dispose(); team.dispose(); void bridge.close(); svc.dispose(); opencode.stop(); host.close(); } };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

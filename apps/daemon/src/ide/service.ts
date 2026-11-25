@@ -42,6 +42,8 @@ export class IdeService {
   editor: IdeEditor | null = null;
   /** Runs the agent control tools for calls the host forwards; set by boot. */
   control: ControlDispatcher | null = null;
+  /** Serves the control tools to the user's opencode service for IDE opencode sessions; set by boot. */
+  opencodeBridge: { sync(dirs: Iterable<string>): Promise<void> } | null = null;
   /** Team mode (tasks, members, gates); set by boot. */
   team: TeamOrchestrator | null = null;
   private readonly exits = new Map<string, number | null>();
@@ -431,7 +433,7 @@ export class IdeService {
     switch (e.event) {
       case 'chat': this.streams.push(e.sessionId, 'chat', e.items); this.setStatus(e.sessionId, { working: true, awaitingInput: false, tool: null, lastEventAt: Date.now() }); break;
       case 'opencode_turn_end': this.setStatus(e.sessionId, null); break;
-      case 'opencode_available': this.d.broadcast({ type: 'ide_opencode', available: e.available }); break;
+      case 'opencode_available': this.d.broadcast({ type: 'ide_opencode', available: e.available }); if (e.available) this.syncOpencodeOwned(); break;
       case 'opencode_permission':
         this.approvals.raise({ id: newApprovalId(), sessionId: e.sessionId, kind: 'tool', title: e.title, detail: e.detail, input: e.input, canAlways: true, createdAt: Date.now() }, { kind: 'opencode', nativeId: e.nativeId });
         break;
@@ -503,5 +505,9 @@ export class IdeService {
     const map = new Map(this.state().sessions.filter((s) => s.adapterId === 'opencode' && s.resumeId).map((s) => [s.resumeId!, s.id]));
     this.d.opencode.owns(map);
     this.d.onOpencodeOwned?.(new Set(map.keys()));
+    const dirs = new Set(this.state().sessions.filter((s) => s.adapterId === 'opencode' && s.resumeId && !s.archivedAt).map((s) => s.cwd));
+    void this.opencodeBridge?.sync(dirs);
   }
+  /** Re-checks opencode's control connections (boot calls it once the bridge exists). */
+  syncOpencode(): void { this.syncOpencodeOwned(); }
 }
