@@ -7,11 +7,10 @@ import TerminalView from './TerminalView'
 
 const AGENT: Record<IdeSession['adapterId'], string> = { claude: 'Claude Code', opencode: 'opencode', plain: 'Terminal' }
 
-/** The centre pane: the open session in its chat or terminal view. */
-export default function SessionPane() {
-  const activeId = useIdeStore((s) => s.activeSessionId)
-  const session = useIdeStore((s) => s.state?.sessions.find((x) => x.id === activeId) ?? null)
-  const exited = useIdeStore((s) => (activeId ? s.exited[activeId] : undefined))
+/** A session's tab: the session in its chat or terminal view. */
+export default function SessionPane({ sessionId }: { sessionId: string }) {
+  const session = useIdeStore((s) => s.state?.sessions.find((x) => x.id === sessionId) ?? null)
+  const exited = useIdeStore((s) => s.exited[sessionId])
   const [error, setError] = useState<string | null>(null)
 
   // Chat: subscribe for live items and load the transcript so far.
@@ -23,7 +22,7 @@ export default function SessionPane() {
     return () => { gone = true; ideSend({ type: 'ide_unsubscribe', sessionId: session.id }) }
   }, [session?.id, session?.view])
 
-  if (!session) return <div className="ide-empty">Pick a session on the left, or start a new one.</div>
+  if (!session) return <div className="ide-empty">This session is gone.</div>
 
   const switchView = async (view: IdeView) => {
     setError(null)

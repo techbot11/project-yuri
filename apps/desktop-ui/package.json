@@ -5,7 +5,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "NODE_OPTIONS=--max-old-space-size=8192 electron-vite build",
     "package": "pnpm run clean:dist && pnpm run stage:daemon-deps && electron-builder",
     "clean:dist": "rm -rf dist",
     "preview": "electron-vite preview",

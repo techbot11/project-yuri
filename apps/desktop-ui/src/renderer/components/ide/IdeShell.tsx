@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useModeStore } from '../../stores/mode'
 import { useIdeStore } from '../../stores/ide'
 import { useAudioStore } from '../../stores/audio'
@@ -7,7 +7,6 @@ import { setMicMutedShared } from '../../lib/mute'
 import { avatarCalm } from '../../lib/ide-avatar'
 import Avatar from '../shell/Avatar'
 import Sidebar from './Sidebar'
-import SessionPane from './SessionPane'
 
 interface IdeShellProps {
   displayState: DisplayState
@@ -18,6 +17,9 @@ interface IdeShellProps {
   main?: ReactNode
   panel?: ReactNode
 }
+
+// Monaco and dockview load with the IDE only, never with Yuri's own shell.
+const Workspace = lazy(() => import('./Workspace'))
 
 /** Yuri IDE: the whole window. Yuri herself is the small avatar in the bottom-right corner. */
 export default function IdeShell({ displayState, onToggleConnection, onSendText, sidebar, main, panel }: IdeShellProps) {
@@ -35,7 +37,7 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
       </header>
       <div className="ide-body">
         <aside className="ide-sidebar">{sidebar ?? <Sidebar />}</aside>
-        <main className="ide-main">{main ?? <SessionPane />}</main>
+        <main className="ide-main">{main ?? <Suspense fallback={<div className="ide-empty">Opening the editor…</div>}><Workspace /></Suspense>}</main>
         <aside className="ide-panel">{panel ?? <div className="ide-empty">Changes</div>}</aside>
       </div>
       <footer className="ide-statusbar">

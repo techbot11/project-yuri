@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { OpenRequest } from '../lib/ide-panels'
+import type { OpenRequest, PanelRef } from '../lib/ide-panels'
 
 /**
  * Yuri IDE's tabbed panes as the rest of the UI sees them: which file tabs have unsaved edits, and a way
@@ -10,6 +10,9 @@ export interface IdeWorkspaceState {
   dirty: Record<string, boolean>
   setDirty(panelId: string, dirty: boolean): void
   open(req: OpenRequest): void
+  /** The focused tab (the status bar and the Changes panel follow it). */
+  active: PanelRef | null
+  setActive(ref: PanelRef | null): void
 }
 
 let opener: ((req: OpenRequest) => void) | null = null
@@ -30,4 +33,6 @@ export const useIdeWorkspace = create<IdeWorkspaceState>((set) => ({
     return { dirty: next }
   }),
   open: (req) => { if (opener) opener(req); else pending = req },
+  active: null,
+  setActive: (active) => set({ active }),
 }))

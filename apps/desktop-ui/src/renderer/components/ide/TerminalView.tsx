@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { SearchAddon } from '@xterm/addon-search'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { ideRequest, ideSend, ideTerminalBus } from '../../lib/ide-messages'
 import { terminalTheme } from '../../lib/ide-chat'
@@ -13,6 +15,9 @@ function yuriTokens(): Record<string, string> {
 /** A session's terminal (agent TUI or plain shell) running in the session host. */
 export default function TerminalView({ sessionId }: { sessionId: string }) {
   const el = useRef<HTMLDivElement>(null)
+  const search = useRef<SearchAddon | null>(null)
+  const [finding, setFinding] = useState(false)
+  const [needle, setNeedle] = useState('')
 
   useEffect(() => {
     const host = el.current
@@ -23,6 +28,15 @@ export default function TerminalView({ sessionId }: { sessionId: string }) {
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
+    const find = new SearchAddon()
+    term.loadAddon(find)
+    search.current = find
+    // Links open in the user's browser (main's window-open handler), never inside Yuri.
+    term.loadAddon(new WebLinksAddon((_e, uri) => { if (/^https?:\/\//.test(uri)) window.open(uri, '_blank', 'noopener') }))
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keydown' && e.metaKey && e.key === 'f') { setFinding(true); return false }
+      return true
+    })
     term.open(host)
 
     // Live bytes that arrive before the replay are held, so the screen is drawn in order.
@@ -48,9 +62,24 @@ export default function TerminalView({ sessionId }: { sessionId: string }) {
       input.dispose()
       off()
       ideSend({ type: 'ide_unsubscribe', sessionId })
+      search.current = null
       term.dispose()
     }
   }, [sessionId])
 
-  return <div className="ide-terminal" ref={el} />
+  const next = (back = false) => { if (needle) back ? search.current?.findPrevious(needle) : search.current?.findNext(needle) }
+  return (
+    <div className="ide-terminal-wrap">
+      {finding && (
+        <form className="ide-term-find" onSubmit={(e) => { e.preventDefault(); next() }}>
+          <input autoFocus value={needle} placeholder="Find" aria-label="Find in terminal" onChange={(e) => setNeedle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { setFinding(false); search.current?.clearDecorations() }
+              if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); next(true) }
+            }} />
+        </form>
+      )}
+      <div className="ide-terminal" ref={el} />
+    </div>
+  )
 }

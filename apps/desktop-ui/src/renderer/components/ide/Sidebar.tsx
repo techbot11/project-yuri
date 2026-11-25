@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useIdeStore } from '../../stores/ide'
+import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import { ideRequest } from '../../lib/ide-messages'
 import { ideNative, sidebarModel, type Ring } from '../../lib/ide-sidebar'
 import type { IdeAdapterId, IdeProject, IdeSession, IdeView } from '../../lib/ide-types'
@@ -12,7 +13,9 @@ export default function Sidebar() {
   const status = useIdeStore((s) => s.status)
   const approvals = useIdeStore((s) => s.approvals)
   const activeId = useIdeStore((s) => s.activeSessionId)
-  const setActive = useIdeStore((s) => s.setActiveSession)
+  const setActiveSession = useIdeStore((s) => s.setActiveSession)
+  // Always (re)open the tab: an already-active session whose tab was closed must come back.
+  const setActive = (id: string) => { setActiveSession(id); useIdeWorkspace.getState().open({ kind: 'session', sessionId: id }) }
   const [newFor, setNewFor] = useState<IdeProject | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)

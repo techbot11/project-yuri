@@ -1,0 +1,60 @@
+/* Yuri IDE — the editor: tabbed panes (dockview), Monaco panes, files view, search, quick open, Changes.
+   Yuri's tokens only (base.css); dockview's own variables are pointed at them. */
+
+/* ── panes (dockview) ── */
+.ide-dock {
+  flex: 1; min-height: 0; height: 100%;
+  --dv-group-view-background-color: var(--bg);
+  --dv-tabs-and-actions-container-background-color: var(--panel);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--panel);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--panel);
+  --dv-activegroup-visiblepanel-tab-color: var(--ink);
+  --dv-activegroup-hiddenpanel-tab-color: var(--mut);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--mut);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--dim);
+  --dv-tab-divider-color: var(--line);
+  --dv-separator-border: var(--line);
+  --dv-paneview-header-border-color: var(--line);
+  --dv-paneview-active-outline-color: var(--acc);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--acc) 18%, transparent);
+  --dv-icon-hover-background-color: var(--panel2);
+  --dv-tabs-container-scrollbar-color: var(--line2);
+  --dv-tabs-and-actions-container-height: 32px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-scrollbar-background-color: var(--line2);
+  --dv-context-menu-background-color: var(--panel);
+  --dv-context-menu-color: var(--ink);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--acc);
+}
+.ide-dock .dv-tabs-and-actions-container { border-bottom: 1px solid var(--line); }
+.ide-tab { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 6px 0 10px; font-family: var(--body); max-width: 240px; }
+.ide-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-tab[data-kind="diff"] .ide-tab-title { font-style: italic; }
+.ide-tab-close { width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: var(--dim); cursor: pointer; font-size: 13px; line-height: 1; visibility: hidden; }
+.dv-active-tab .ide-tab-close, .ide-tab:hover .ide-tab-close, .ide-tab-close[data-dirty] { visibility: visible; }
+.ide-tab-close[data-dirty] { color: var(--acc); font-size: 10px; }
+.ide-tab-close:hover { background: var(--panel2); color: var(--ink); }
+
+/* ── editor / diff panes ── */
+.ide-editor-pane { height: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.ide-editor-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--mut); }
+.ide-editor-path { font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.ide-monaco { flex: 1; min-height: 0; }
+.ide-md-preview { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px; font-size: 14px; }
+.ide-chip { font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line2); background: transparent; color: var(--mut); cursor: pointer; }
+.ide-chip:hover:not(:disabled) { color: var(--ink); border-color: var(--mut); }
+.ide-chip[data-on] { color: var(--acc); border-color: var(--acc); }
+.ide-chip[data-danger]:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
+.ide-chip:disabled { opacity: .5; cursor: default; }
+.ide-conflict { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border-bottom: 1px solid var(--line); }
+.ide-diff-nav { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 11px; }
+.ide-notice { margin: 6px 12px; padding: 6px 8px; border-radius: 6px; font-size: 12px; color: var(--mut); background: var(--panel2); }
+
+/* ── terminal find ── */
+.ide-terminal-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ide-term-find { position: absolute; top: 6px; right: 14px; z-index: 5; }
+.ide-term-find input { font: inherit; font-size: 12px; width: 200px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line2); background: var(--panel); color: var(--ink); }
+.ide-term-find input:focus { outline: none; border-color: var(--acc); }
