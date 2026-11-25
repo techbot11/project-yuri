@@ -70,11 +70,15 @@ export class OpencodeIdeAdapter {
     await c.session.prompt({ sessionID: resumeId, text });
   }
 
-  /** The raw `experimental.usage.limits` answer of the user's service (null when it is down or the call fails). */
-  async usageLimits(): Promise<unknown> {
+  /**
+   * The raw `experimental.usage.limits` answer of the user's service for a folder (limits belong to the Console
+   * workspace a location is signed in to; with no location the service answers `data: null`). Null when it is
+   * down or the call fails.
+   */
+  async usageLimits(directory: string): Promise<unknown> {
     const c = await this.d.connect().catch(() => null);
     if (!c?.experimental?.usage?.limits) return null;
-    return c.experimental.usage.limits({}).catch(() => null);
+    return c.experimental.usage.limits({ location: { directory } }).catch(() => null);
   }
 
   /** The user renamed the IDE session: opencode's own lists show the same title. */
@@ -223,6 +227,13 @@ export class OpencodeIdeAdapter {
         this.d.emit({ event: 'chat', sessionId: ideId, items: [{ kind: 'tool_result', id: `${str(data.id)}:result`, tool: str(data.id), output: textOf(data.content) || str(data.error), at }] });
       } else if (type.startsWith('session.execution.') && type !== 'session.execution.started') {
         for (const k of [...this.text.keys()]) this.text.delete(k);
+        // A failed turn (no credential, provider down…) would otherwise end silently: show opencode's own message.
+        const err = type === 'session.execution.failed' && isObj(data.error) ? data.error : null;
+        if (err) {
+          const status = Number(err.status) || null;
+          const text = `opencode: ${str(err.message).slice(0, 500) || str(err.type) || 'the turn failed'}${status ? ` (${status})` : ''}`;
+          this.d.emit({ event: 'chat', sessionId: ideId, items: [{ kind: 'error', id: `oc-error:${str(ev?.id) || at}`, text, at, ...(err.type === 'provider.auth' || status === 401 ? { signIn: true } : {}) }] });
+        }
         this.d.emit({ event: 'opencode_turn_end', sessionId: ideId });
       } else if (type === 'permission.asked') {
         const nativeId = str(data.id);

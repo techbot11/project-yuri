@@ -41,6 +41,19 @@ describe('OpencodeIdeAdapter', () => {
     expect(chat[1]).toMatchObject({ sessionId: 'ide1', items: [{ kind: 'assistant', text: 'Hello', partial: true }] });
   });
 
+  it('a failed turn shows its error in the chat (sign-in flagged for an auth failure) before the turn ends', () => {
+    const { a, events } = setup();
+    a.dispatch({ id: 'evt_1', type: 'session.execution.failed', data: { sessionID: OC, error: { type: 'provider.auth', message: 'Invalid credential', status: 401 } } });
+    a.dispatch({ id: 'evt_2', type: 'session.execution.failed', data: { sessionID: OC, error: { type: 'provider.overloaded', message: 'Busy' } } });
+    const items = events.flatMap((e) => (e.event === 'chat' ? e.items : []));
+    expect(items).toEqual([
+      expect.objectContaining({ kind: 'error', id: 'oc-error:evt_1', text: 'opencode: Invalid credential (401)', signIn: true }),
+      expect.objectContaining({ kind: 'error', id: 'oc-error:evt_2', text: 'opencode: Busy' }),
+    ]);
+    expect((items[1] as any).signIn).toBeUndefined();
+    expect(events.filter((e) => e.event === 'opencode_turn_end')).toHaveLength(2);
+  });
+
   it('tool calls and results map to tool rows', () => {
     const { a, events } = setup();
     a.dispatch({ type: 'session.tool.called', data: { sessionID: OC, id: 'call_1', input: { command: 'echo hi' } } });

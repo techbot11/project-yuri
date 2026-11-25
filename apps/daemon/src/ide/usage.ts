@@ -140,6 +140,8 @@ export function limitsFromSdk(usage: any): UsageLimits | null {
 }
 
 /** opencode's plan limits (`experimental.usage.limits` on the user's service): the OpenCode Go allowance and Console budgets. */
+const isObjLike = (v: unknown): boolean => !!v && typeof v === 'object';
+
 export function opencodeLimitsFrom(res: any): (UsageLimits & { usageURL: string | null }) | null {
   const d = res?.data;
   if (!d || typeof d !== 'object') return null;
@@ -161,8 +163,9 @@ export function opencodeLimitsFrom(res: any): (UsageLimits & { usageURL: string 
     if (!(limit > 0) || !Number.isFinite(spent)) continue;
     windows.push({ label: `Monthly budget${b.shared ? ' (shared)' : ''}`, usedPercent: pct((spent / limit) * 100), resetsAt: when(b.resetsAt), detail: `${usd(spent)} of ${usd(limit)}` });
   }
-  if (!windows.length) return null;
   const name = typeof d.workspace?.name === 'string' && d.workspace.name.trim() ? d.workspace.name.trim().slice(0, 60) : null;
   const url = typeof d.workspace?.usageURL === 'string' && /^https:\/\//.test(d.workspace.usageURL) ? d.workspace.usageURL.slice(0, 300) : null;
-  return { windows, ...(name ? { note: `${name} workspace` } : {}), usageURL: url };
+  if (!windows.length && !isObjLike(d.workspace)) return null;
+  const note = [name ? `${name} workspace` : null, windows.length ? null : 'no OpenCode Go plan or budgets'].filter(Boolean).join(' · ');
+  return { windows, ...(note ? { note } : {}), usageURL: url };
 }

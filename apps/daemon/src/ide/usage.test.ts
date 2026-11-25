@@ -85,7 +85,10 @@ describe('opencode plan limits', () => {
     const { opencodeLimitsFrom } = await import('./usage');
     expect(opencodeLimitsFrom({ data: null })).toBeNull();
     expect(opencodeLimitsFrom(undefined)).toBeNull();
-    expect(opencodeLimitsFrom({ data: { workspace: { id: 'w' }, budgets: [] } })).toBeNull();
+    expect(opencodeLimitsFrom({ data: { budgets: [] } })).toBeNull();
+    // A Console workspace with no Go plan and no budgets (what a live service answered): shown, with no gauges.
+    expect(opencodeLimitsFrom({ data: { workspace: { id: 'w', name: 'AS Workspace', usageURL: 'https://opencode.ai/console/w/activity' }, budgets: [] } }))
+      .toEqual({ windows: [], note: 'AS Workspace workspace · no OpenCode Go plan or budgets', usageURL: 'https://opencode.ai/console/w/activity' });
     expect(opencodeLimitsFrom({ data: { workspace: { id: 'w', usageURL: 'javascript:alert(1)' }, go: { rolling: { percent: 5, limited: false, resetsAt: 0 } } } })!.usageURL).toBeNull();
   });
 });

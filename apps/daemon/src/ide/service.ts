@@ -5,6 +5,7 @@
 // broadcast as `ide_state` (debounced); live output goes through IdeStreams to subscribed windows only.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdeHistoryEntry, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
 import { cleanProjectPatch } from './project-patch';
@@ -575,7 +576,8 @@ export class IdeService {
     const [claude, rawLimits, ocLimits] = await Promise.all([
       claudeUsage(home),
       this.d.host.request('usage.limits', { claudePath: this.d.claudePath(), env: ideChildEnv(process.env, { ECC_GATEGUARD: 'off' }) }).catch(() => null),
-      Promise.resolve().then(() => this.d.opencode.usageLimits()).catch(() => null),
+      // The folder of an IDE opencode session (else the first project, else home): limits are per signed-in location.
+      Promise.resolve().then(() => this.d.opencode.usageLimits(this.state().sessions.find((s) => s.adapterId === 'opencode')?.cwd ?? this.state().projects.find((p) => p.id !== HOME_PROJECT_ID)?.path ?? os.homedir())).catch(() => null),
     ]);
     const ocSessions = this.state().sessions.filter((s) => s.adapterId === 'opencode' && s.resumeId);
     let opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null = null;

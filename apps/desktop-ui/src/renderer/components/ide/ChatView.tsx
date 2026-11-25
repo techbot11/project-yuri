@@ -61,8 +61,11 @@ function Row({ row, session }: { row: ChatRow; session: IdeSession }) {
     <div className="ide-msg ide-msg-error" role="alert">
       {row.text}
       {row.signIn && (
-        <button type="button" className="btn ide-signin-btn" onClick={() => void ideRequest<{ id: string }>('ide_terminals_create', { projectId: session.projectId, name: 'Claude sign-in', command: 'claude auth login' })
-          .then((t) => useIdeWorkspace.getState().showTerminal(session.projectId, t.id)).catch(() => {})}>Sign in to Claude Code</button>
+        <button type="button" className="btn ide-signin-btn" onClick={() => {
+          const oc = session.adapterId === 'opencode'
+          void ideRequest<{ id: string }>('ide_terminals_create', { projectId: session.projectId, name: oc ? 'opencode sign-in' : 'Claude sign-in', command: oc ? 'opencode auth login' : 'claude auth login' })
+            .then((t) => useIdeWorkspace.getState().showTerminal(session.projectId, t.id)).catch(() => {})
+        }}>{session.adapterId === 'opencode' ? 'Sign in to a provider in opencode' : 'Sign in to Claude Code'}</button>
       )}
     </div>
   )
