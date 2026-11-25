@@ -331,5 +331,8 @@ export class TeamOrchestrator {
     }
   }
 
+  /** The task's coordination log, oldest first. */
+  messages(taskId: string) { return this.d.log.read(taskId); }
+
   dispose(): void { for (const w of this.gateWaiters.values()) clearTimeout(w.timer); this.gateWaiters.clear(); }
 }
