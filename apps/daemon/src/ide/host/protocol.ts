@@ -15,7 +15,11 @@ export type HostEvent =
   | { event: 'status'; sessionId: string; status: IdeSessionStatus }
   | { event: 'approval'; request: IdeApprovalRequest }
   | { event: 'approval_resolved'; id: string; reply: string }
-  | { event: 'resume_id'; sessionId: string; resumeId: string };
+  | { event: 'resume_id'; sessionId: string; resumeId: string }
+  /** An agent's call on the control socket, already checked against its session's bearer. */
+  | { event: 'control_call'; callId: string; sessionId: string; tool: string; args: Record<string, unknown> }
+  /** Every Claude hook event, for team mode (member state, skills used). */
+  | { event: 'hook'; sessionId: string; name: string; notificationType?: string; skillName?: string };
 
 /** A longer line is dropped: one runaway message must not grow the buffer without bound. */
 export const MAX_LINE = 1_048_576;

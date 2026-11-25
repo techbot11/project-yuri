@@ -6,6 +6,7 @@ describe('ide paths', () => {
     const home = '/Users/' + 'a'.repeat(33);
     expect(home.length).toBe(40);
     expect(Buffer.byteLength(idePaths(home).hostSock)).toBeLessThan(104);
+    expect(Buffer.byteLength(idePaths(home).controlSock)).toBeLessThan(104);
   });
 
   it('clampToRoot rejects ../ escapes and sibling prefixes (/a/b vs /a/bc)', () => {

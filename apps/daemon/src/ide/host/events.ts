@@ -91,14 +91,17 @@ export class EventsTail {
   }
 }
 
-interface Entry extends IdeSessionStatus { openToolUse: string | null }
+interface Entry extends IdeSessionStatus { openToolUse: string | null; menu: boolean }
+/** Notification types that put a menu on screen (typing into it would pick an option). */
+const MENUS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog']);
 
 export class StatusProjection {
   private readonly entries = new Map<string, Entry>();
+  private readonly waiters = new Map<string, Array<() => void>>();
 
   private entry(id: string): Entry {
     let e = this.entries.get(id);
-    if (!e) { e = { working: false, awaitingInput: false, tool: null, lastEventAt: 0, openToolUse: null }; this.entries.set(id, e); }
+    if (!e) { e = { working: false, awaitingInput: false, tool: null, lastEventAt: 0, openToolUse: null, menu: false }; this.entries.set(id, e); }
     return e;
   }
 
@@ -107,6 +110,9 @@ export class StatusProjection {
     const e = this.entry(ev.sessionId);
     const before = JSON.stringify(this.view(e));
     e.lastEventAt = ev.ts;
+    const waiting = this.waiters.get(ev.sessionId);
+    if (waiting) { this.waiters.delete(ev.sessionId); for (const w of waiting) w(); }
+    e.menu = ev.event === 'Notification' && !!ev.notificationType && MENUS.has(ev.notificationType);
     switch (ev.event) {
       case 'UserPromptSubmit': e.working = true; e.awaitingInput = false; break;
       case 'PreToolUse': e.working = true; e.awaitingInput = false; e.tool = ev.toolName ?? null; e.openToolUse = ev.toolUseId ?? null; break;
@@ -131,6 +137,21 @@ export class StatusProjection {
     return Object.fromEntries([...this.entries].map(([id, e]) => [id, this.view(e)]));
   }
   clear(sessionId: string): void { this.entries.delete(sessionId); }
+
+  /** True while the agent shows a permission or elicitation menu: nothing may be typed into it. */
+  atMenu(sessionId: string): boolean { return this.entries.get(sessionId)?.menu ?? false; }
+
+  /** Resolves on the session's next hook event, or after `timeoutMs`. */
+  waitForEvent(sessionId: string, timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
+      const timer = setTimeout(finish, timeoutMs);
+      timer.unref?.();
+      const list = this.waiters.get(sessionId);
+      if (list) list.push(finish); else this.waiters.set(sessionId, [finish]);
+    });
+  }
 
   private reset(e: Entry): void { e.working = false; e.awaitingInput = false; e.tool = null; e.openToolUse = null; }
   private view(e: Entry): IdeSessionStatus {

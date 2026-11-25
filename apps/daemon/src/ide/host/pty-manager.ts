@@ -23,6 +23,15 @@ export interface PtyLike {
   kill(sig?: string): void;
 }
 export type PtySpawn = (file: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; cols: number; rows: number }) => PtyLike;
+/** What delivery needs from the status projection (events.ts StatusProjection). */
+export interface DeliveryStatus {
+  snapshot(sessionId: string): { working: boolean; awaitingInput: boolean };
+  atMenu(sessionId: string): boolean;
+  waitForEvent(sessionId: string, timeoutMs: number): Promise<void>;
+}
+export interface DeliveryTiming { readyMs: number; settleMs: number; pollMs: number; maxWaitMs: number }
+const DELIVERY: DeliveryTiming = { readyMs: 20_000, settleMs: 600, pollMs: 400, maxWaitMs: 120_000 };
+
 export interface PtyStartSpec { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; cols: number; rows: number }
 
 interface Runtime {
@@ -43,6 +52,7 @@ function defaultKillGroup(pid: number, sig: NodeJS.Signals): boolean {
 
 export class PtyManager {
   private readonly runtimes = new Map<string, Runtime>();
+  private readonly deliveries = new Map<string, Promise<void>>();
   private readonly killGroup: (pid: number, sig: NodeJS.Signals) => boolean;
 
   constructor(private readonly deps: { spawn: PtySpawn; emit: (e: HostEvent) => void; killGroup?: (pid: number, sig: NodeJS.Signals) => boolean }) {
@@ -116,6 +126,36 @@ export class PtyManager {
       rt.heldInput = '';
       if (held) this.input(sessionId, held);
     }
+  }
+
+  /**
+   * Team-message delivery, in order per session. `first`: once the agent's first hook event says it is up (or
+   * after `readyMs`), plus a settle pause. `settled`: once its turn has ended, or after `maxWaitMs` of work
+   * (Claude queues typed input) — but never while a permission menu is on screen, where text would pick an
+   * option; that waits as long as the menu stays.
+   */
+  deliverMessage(sessionId: string, text: string, mode: 'first' | 'settled', st: DeliveryStatus, t: DeliveryTiming = DELIVERY): Promise<void> {
+    const run = async () => {
+      const alive = () => this.runtimes.has(sessionId);
+      if (!alive()) return;
+      if (mode === 'first') {
+        await st.waitForEvent(sessionId, t.readyMs);
+        await sleep(t.settleMs);
+      } else {
+        const deadline = Date.now() + t.maxWaitMs;
+        for (;;) {
+          if (!alive()) return;
+          const s = st.snapshot(sessionId);
+          if (st.atMenu(sessionId)) { await sleep(t.pollMs); continue; }
+          if (!s.working || Date.now() >= deadline) break;
+          await sleep(t.pollMs);
+        }
+      }
+      if (alive()) await this.submitPrompt(sessionId, text);
+    };
+    const next = (this.deliveries.get(sessionId) ?? Promise.resolve()).then(run).catch(() => { /* a dead pty ends it quietly */ });
+    this.deliveries.set(sessionId, next);
+    return next;
   }
 
   /** SIGTERM to the group now, SIGKILL after the grace period if it is still running. */

@@ -77,3 +77,55 @@ describe('PtyManager', () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe('PtyManager.deliverMessage', () => {
+  function status() {
+    const s = { working: false, awaitingInput: false, menu: false, events: 0, wake: [] as Array<() => void> };
+    return {
+      s,
+      st: {
+        snapshot: () => ({ working: s.working, awaitingInput: s.awaitingInput, tool: null, lastEventAt: 0 }),
+        atMenu: () => s.menu,
+        waitForEvent: (_id: string, ms: number) => new Promise<void>((r) => { s.wake.push(r); setTimeout(r, ms); }),
+      },
+    };
+  }
+  const opts = { readyMs: 1_000, settleMs: 5, pollMs: 5, maxWaitMs: 200 };
+  const typed = (pty: { written: string[] }) => pty.written.join('');
+
+  it('deliver settled waits for the turn to end', async () => {
+    const { pty, mgr } = setup();
+    const { s, st } = status();
+    s.working = true;
+    const p = mgr.deliverMessage('s1', 'hello team', 'settled', st, opts);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(typed(pty)).not.toContain('hello team');
+    s.working = false;
+    await p;
+    expect(typed(pty)).toContain('hello team');
+  });
+
+  it('deliver never types into a permission menu', async () => {
+    const { pty, mgr } = setup();
+    const { s, st } = status();
+    s.awaitingInput = true; s.menu = true;
+    const p = mgr.deliverMessage('s1', '1 approve', 'settled', st, { ...opts, maxWaitMs: 30 });
+    await new Promise((r) => setTimeout(r, 80));   // past maxWaitMs: still held while the menu is up
+    expect(typed(pty)).not.toContain('1 approve');
+    s.menu = false; s.awaitingInput = false;
+    await p;
+    expect(typed(pty)).toContain('1 approve');
+  });
+
+  it('deliver first waits for the first event', async () => {
+    const { pty, mgr } = setup();
+    const { s, st } = status();
+    const p = mgr.deliverMessage('s1', 'start', 'first', st, opts);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(typed(pty)).not.toContain('start');
+    s.wake.forEach((w) => w());
+    await p;
+    expect(typed(pty)).toContain('start');
+  });
+});
+

@@ -8,6 +8,7 @@ import type { IdeApprovalRequest, IdePermissionMode, IdeSessionStatus } from '@y
 import { startClaudeChat, type ApprovalAnswer, type ChatHooks, type ClaudeChatOptions, type QueryFn } from '../agents/claude-chat';
 import { idePaths } from '../paths';
 import { ChatManager } from './chat-manager';
+import { ControlGrants, startControlServer } from './control-server';
 import { EventsTail, StatusProjection } from './events';
 import { PtyManager, ensureSpawnHelperExecutable, type PtySpawn } from './pty-manager';
 import type { HostEvent } from './protocol';
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
       if (ev.resumeId && ev.event === 'SessionStart') broadcast({ event: 'resume_id', sessionId: ev.sessionId, resumeId: ev.resumeId });
       const s = status.apply(ev);
       if (s) broadcast({ event: 'status', sessionId: ev.sessionId, status: s });
+      broadcast({ event: 'hook', sessionId: ev.sessionId, name: ev.event, ...(ev.notificationType ? { notificationType: ev.notificationType } : {}), ...(ev.skillName ? { skillName: ev.skillName } : {}) });
     },
   });
   tail.start();
@@ -43,6 +45,17 @@ async function main(): Promise<void> {
     return sdkQuery;
   };
 
+  // The agent control socket: calls are checked here and run in the daemon once it says it is ready
+  // (`control.ready`), so a call is never pushed to a daemon still building its service.
+  const grants = new ControlGrants();
+  let daemonReady = false;
+  const control = await startControlServer({
+    sockPath: process.env.YURI_IDE_CONTROL_SOCK ?? paths.controlSock,
+    grants,
+    forward: (c) => broadcast({ event: 'control_call', ...c }),
+    daemonConnected: () => daemonReady,
+  });
+
   const handlers: HostHandlers = {
     ping: () => ({ version: VERSION }),
     'pty.start': (a: { sessionId: string; file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; cols?: number; rows?: number }) => {
@@ -52,6 +65,18 @@ async function main(): Promise<void> {
     'pty.input': (a: { sessionId: string; data: string }) => { ptys.input(a.sessionId, a.data); return null; },
     'pty.resize': (a: { sessionId: string; cols: number; rows: number }) => { ptys.resize(a.sessionId, a.cols, a.rows); return null; },
     'pty.submit': (a: { sessionId: string; text: string }) => ptys.submitPrompt(a.sessionId, a.text).then(() => null),
+    'pty.deliver': (a: { sessionId: string; text: string; mode: 'first' | 'settled' }) => {
+      // Fire and forget: delivery can wait minutes for a turn to end.
+      void ptys.deliverMessage(a.sessionId, a.text, a.mode === 'first' ? 'first' : 'settled', status);
+      return null;
+    },
+    'control.grant': (a: { sessionId: string; tokenHash: string }) => { grants.grant(a.sessionId, a.tokenHash); return null; },
+    'control.revoke': (a: { sessionId: string }) => { grants.revoke(a.sessionId); return null; },
+    'control.ready': () => { daemonReady = true; control.onDaemonConnected(); return null; },
+    'control.reply': (a: { callId: string; ok: boolean; result?: unknown; error?: string }) => {
+      control.reply(a.callId, a.ok ? { ok: true, result: a.result ?? null } : { ok: false, error: String(a.error ?? 'Failed') });
+      return null;
+    },
     'pty.stop': (a: { sessionId: string }) => { ptys.stop(a.sessionId); status.clear(a.sessionId); return null; },
     'chat.open': async (a: Omit<ClaudeChatOptions, keyof ChatHooks | 'query'>) => {
       const query = await loadSdk();
@@ -83,10 +108,13 @@ async function main(): Promise<void> {
   };
 
   const sockPath = process.env.YURI_IDE_HOST_SOCK ?? idePaths().hostSock;
-  const server = await startHostServer({ sockPath, handlers });
+  const server = await startHostServer({
+    sockPath, handlers,
+    onClientChange: (connected) => { if (!connected) { daemonReady = false; control.onDaemonDisconnected(); } },
+  });
   broadcast = server.broadcast;
 
-  const shutdown = () => { tail.stop(); chats.closeAll(); ptys.stopAll(); void server.close().then(() => process.exit(0)); };
+  const shutdown = () => { tail.stop(); chats.closeAll(); ptys.stopAll(); void Promise.all([control.close(), server.close()]).then(() => process.exit(0)); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
   console.log('yuri-ide-host ready');

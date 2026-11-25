@@ -64,6 +64,7 @@ export async function ensureHost(d: {
   const instance = randomBytes(8).toString('hex');
   const env = ideChildEnv(process.env, {
     YURI_IDE_HOST_SOCK: d.paths.hostSock,
+    YURI_IDE_CONTROL_SOCK: d.paths.controlSock,
     YURI_IDE_HOST_VERSION: d.version,
     YURI_IDE_INSTANCE: instance,
     YURI_IDE_EVENTS_PATH: d.paths.eventsFile,

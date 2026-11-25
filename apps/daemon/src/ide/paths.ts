@@ -8,14 +8,16 @@ import path from 'node:path';
 
 export const IDE_DIR = path.join(os.homedir(), '.yuri', 'ide');
 
-export function idePaths(home: string = os.homedir()): { dir: string; hostSock: string; hostJson: string; eventsFile: string; lspDir: string } {
+export function idePaths(home: string = os.homedir()): { dir: string; hostSock: string; controlSock: string; hostJson: string; eventsFile: string; lspDir: string; tasksDir: string } {
   const dir = path.join(home, '.yuri', 'ide');
   return {
     dir,
     hostSock: path.join(dir, 'host.sock'),          // stays well under macOS's 104-byte sun_path
+    controlSock: path.join(dir, 'agent-control.sock'),
     hostJson: path.join(dir, 'host.json'),
     eventsFile: path.join(dir, 'claude-events.jsonl'),
     lspDir: path.join(dir, 'lsp'),
+    tasksDir: path.join(dir, 'tasks'),
   };
 }
 

@@ -83,3 +83,38 @@ describe('StatusProjection', () => {
     expect(parseEventLine('{"event":"Stop","sid":"s","ts":1,"cid":"c"}')).toMatchObject({ sessionId: 's', resumeId: 'c' });
   });
 });
+
+describe('StatusProjection waiters and menus', () => {
+  const ev = (event: string, extra: Partial<IdeAgentEvent> = {}): IdeAgentEvent => ({ sessionId: 's1', event, ts: Date.now(), ...extra });
+
+  it('waitForEvent resolves on the next event', async () => {
+    const st = new StatusProjection();
+    let done = false;
+    const p = st.waitForEvent('s1', 5_000).then(() => { done = true; });
+    st.apply(ev('SessionStart', { sessionId: 'other' }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(done).toBe(false);
+    st.apply(ev('SessionStart'));
+    await p;
+    expect(done).toBe(true);
+  });
+
+  it('waitForEvent resolves on timeout', async () => {
+    const st = new StatusProjection();
+    const t0 = Date.now();
+    await st.waitForEvent('s1', 30);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(25);
+  });
+
+  it('a permission prompt is a menu until the next event', () => {
+    const st = new StatusProjection();
+    st.apply(ev('Notification', { notificationType: 'permission_prompt' }));
+    expect(st.atMenu('s1')).toBe(true);
+    st.apply(ev('PostToolUse'));
+    expect(st.atMenu('s1')).toBe(false);
+    st.apply(ev('StopFailure'));
+    expect(st.snapshot('s1').awaitingInput).toBe(true);
+    expect(st.atMenu('s1')).toBe(false);   // an API failure leaves the prompt, not a menu
+  });
+});
+
