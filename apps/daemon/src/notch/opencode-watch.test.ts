@@ -441,6 +441,17 @@ describe('OpencodeWatch · events', () => {
     expect(await w.replyPermission('ses_u', 'per_1', 'once')).toBe(false)
   })
 
+  it('a permission for a skipped session id raises no aw- card (a Yuri IDE session raises its own)', async () => {
+    const fake = fakeClient({ sessions: [userSession('ses_u'), userSession('ses_ide')] })
+    const { w, perms, push } = await upWith(fake)
+    w.skipSessions(new Set(['ses_ide']))
+    push(permAsked('ses_ide'))
+    push(permAsked('ses_u'))
+    await until(() => perms.length === 1)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(perms.map((p) => p.sessionId)).toEqual(['ses_u'])
+  })
+
   it('maps form.created onto a YuriForm and replies with session.form.reply', async () => {
     const fake = fakeClient({ sessions: [userSession('ses_e9d7d0aebffemfdqC8FSlwUXPF')] })
     const { w, forms, push } = await upWith(fake)

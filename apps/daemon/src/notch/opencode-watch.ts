@@ -119,6 +119,10 @@ export class OpencodeWatch implements OpencodeHistory {
 
   // ---- answers and sends ----
 
+  /** opencode sessions Yuri IDE owns: their permissions and forms are the IDE's to raise, not the notch's. */
+  private skipped: ReadonlySet<string> = new Set()
+  skipSessions(ids: ReadonlySet<string>): void { this.skipped = new Set(ids) }
+
   async replyPermission(sessionId: string, requestId: string, reply: PermissionReply): Promise<boolean> {
     const c = this.client
     if (!c) return false
@@ -392,6 +396,7 @@ export class OpencodeWatch implements OpencodeHistory {
       if (type === 'permission.asked') {
         const req = toPermissionRequest(ev)
         if (!req) return this.degrade('permission.asked')
+        if (this.skipped.has(req.sessionId)) return   // a Yuri IDE session: the IDE raises its own card
         if (this.delivered.has(req.id)) return
         this.whenUsers(req.sessionId, client, () => this.deliver(req.id, { kind: 'permission', directory: req.directory }, () => this.onPermission?.(req)), req.id)
         return
@@ -399,6 +404,7 @@ export class OpencodeWatch implements OpencodeHistory {
       if (type === 'form.created') {
         const form = toYuriForm(ev)
         if (!form) return this.degrade('form.created')
+        if (this.skipped.has(form.sessionId)) return
         if (this.delivered.has(form.id)) return
         this.whenUsers(form.sessionId, client, () => this.deliver(form.id, { kind: 'form', directory: form.directory }, () => this.onForm?.(form)), form.id)
         return
