@@ -4,6 +4,7 @@ import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import FilesView from './FilesView'
 import { ideRequest } from '../../lib/ide-messages'
 import { ideNative, sidebarModel, type Ring } from '../../lib/ide-sidebar'
+import { liveSessionsIn, worktreeName } from '../../lib/ide-git'
 import type { IdeAdapterId, IdeProject, IdeSession, IdeView } from '../../lib/ide-types'
 
 const AGENT_LABEL: Record<IdeAdapterId, string> = { claude: 'Claude Code', opencode: 'opencode', plain: 'Terminal' }
@@ -69,7 +70,7 @@ export default function Sidebar() {
       {groups.map((g) => (
         <section key={g.group?.id ?? 'ungrouped'} className="ide-group">
           {g.group && <div className="ide-group-name" data-gradient={g.group.gradient}>{g.group.name}</div>}
-          {g.projects.map(({ project, sessions }) => (
+          {g.projects.map(({ project, sessions, worktrees }) => (
             <div key={project.id} className="ide-project">
               <div className="ide-project-row">
                 <span className="ide-project-dot" style={{ background: project.color }} />
@@ -78,6 +79,18 @@ export default function Sidebar() {
               </div>
               {sessions.map(({ session, ring }) => (
                 <SessionRow key={session.id} session={session} ring={ring} active={session.id === activeId} onOpen={() => setActive(session.id)} />
+              ))}
+              {worktrees.map((w) => (
+                <div key={w.project.id} className="ide-worktree">
+                  <div className="ide-project-row ide-worktree-row">
+                    <span className="ide-worktree-mark" aria-hidden>⎇</span>
+                    <span className="ide-project-name" title={w.project.path}>{w.project.worktreeBranch ?? w.project.name}</span>
+                    <button type="button" className="ide-icon-btn" onClick={() => setNewFor(w.project)} title="New session in this worktree" aria-label={`New session in ${w.project.name}`}>+</button>
+                  </div>
+                  {w.sessions.map(({ session, ring }) => (
+                    <SessionRow key={session.id} session={session} ring={ring} active={session.id === activeId} onOpen={() => setActive(session.id)} />
+                  ))}
+                </div>
               ))}
             </div>
           ))}
@@ -106,11 +119,18 @@ function NewSessionDialog({ project, onClose, onCreated }: { project: IdeProject
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Another live session already works in this folder: offer a fresh worktree so their changes don't mix.
+  const liveHere = useIdeStore((s) => (s.state ? liveSessionsIn(s.state, s.exited, project.path).length : 0))
+  const takenNames = useIdeStore((s) => s.state?.projects.filter((p) => p.parentProjectId === project.id).map((p) => p.worktreeBranch ?? p.name).join('\n') ?? '')
+  const [useWorktree, setUseWorktree] = useState(false)
+  const [wtName, setWtName] = useState(() => worktreeName(name || `${project.name}-work`, takenNames.split('\n')))
 
   const create = async () => {
     setBusy(true); setError(null)
     try {
-      const s = await ideRequest<IdeSession>('ide_sessions_create', { projectId: project.id, adapterId: agent, view: agent === 'plain' ? 'terminal' : view, name })
+      let projectId = project.id
+      if (useWorktree) projectId = (await ideRequest<IdeProject>('ide_worktree_create', { projectId: project.id, name: wtName.trim() })).id
+      const s = await ideRequest<IdeSession>('ide_sessions_create', { projectId, adapterId: agent, view: agent === 'plain' ? 'terminal' : view, name })
       onCreated(s)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
@@ -138,6 +158,19 @@ function NewSessionDialog({ project, onClose, onCreated }: { project: IdeProject
           </fieldset>
         )}
         <label className="ide-field">Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" /></label>
+        {liveHere > 0 && (
+          <div className="ide-shared" role="status">
+            {liveHere === 1 ? 'A live session already works in this folder.' : `${liveHere} live sessions already work in this folder.`} Their changes will mix with this one's.
+          </div>
+        )}
+        {(liveHere > 0 || useWorktree) && !project.parentProjectId && (
+          <fieldset className="ide-choice">
+            <legend>Where</legend>
+            <label><input type="radio" name="where" checked={!useWorktree} onChange={() => setUseWorktree(false)} />This folder</label>
+            <label><input type="radio" name="where" checked={useWorktree} onChange={() => setUseWorktree(true)} />New worktree</label>
+            {useWorktree && <label className="ide-field">Branch and folder<input value={wtName} onChange={(e) => setWtName(e.target.value)} aria-label="Worktree name" /></label>}
+          </fieldset>
+        )}
         {error && <div className="ide-error" role="alert">{error}</div>}
         <div className="ide-dialog-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>

@@ -4,6 +4,9 @@ import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import { ideNative } from '../../lib/ide-sidebar'
 import FileTree, { type FileTreeHandle } from './FileTree'
 import SearchPanel from './SearchPanel'
+import type { IdeProject } from '../../lib/ide-types'
+
+const NO_PROJECTS: IdeProject[] = []
 
 /** The project the editor views follow: the focused file's, else the open session's, else the last active one. */
 export function useFocusProjectId(): string | null {
@@ -21,7 +24,7 @@ export function useFocusProjectId(): string | null {
 export default function FilesView() {
   useIdeWorkspace((s) => s.active)   // re-render when the focused tab changes
   const focusId = useFocusProjectId()
-  const projects = useIdeStore((s) => s.state?.projects ?? [])
+  const projects = useIdeStore((s) => s.state?.projects ?? NO_PROJECTS)
   const [picked, setPicked] = useState<string | null>(null)
   const projectId = picked && projects.some((p) => p.id === picked) ? picked : focusId
   const project = projects.find((p) => p.id === projectId) ?? null

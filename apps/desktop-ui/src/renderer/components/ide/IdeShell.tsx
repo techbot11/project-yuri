@@ -8,6 +8,7 @@ import { avatarCalm } from '../../lib/ide-avatar'
 import Avatar from '../shell/Avatar'
 import Sidebar from './Sidebar'
 import QuickOpen from './QuickOpen'
+import ChangesPanel from './ChangesPanel'
 import { useFocusProjectId } from './FilesView'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 
@@ -55,7 +56,7 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
       <div className="ide-body">
         <aside className="ide-sidebar">{sidebar ?? <Sidebar />}</aside>
         <main className="ide-main">{main ?? <Suspense fallback={<div className="ide-empty">Opening the editor…</div>}><Workspace /></Suspense>}</main>
-        <aside className="ide-panel">{panel ?? <div className="ide-empty">Changes</div>}</aside>
+        <aside className="ide-panel">{panel ?? <ChangesPanel />}</aside>
       </div>
       <footer className="ide-statusbar">
         <span>{workingCount ? `${workingCount} working` : 'Idle'}</span>

@@ -28,6 +28,13 @@ describe('sidebarModel', () => {
     expect(m[0]!.projects[0]!.sessions.map((s) => s.session.id)).toEqual(['b', 'a'])
   })
 
+  it('worktree projects nest under their parent', () => {
+    const wt = { ...project('wt', 0), parentProjectId: 'a', worktreeBranch: 'fix' }
+    const m = sidebarModel(base({ projects: [project('a', 0), wt], sessions: [session('s', 'wt', 0)] }), {}, [])
+    expect(m[0]!.projects.map((p) => p.project.id)).toEqual(['a'])
+    expect(m[0]!.projects[0]!.worktrees.map((w) => [w.project.id, w.sessions.map((x) => x.session.id)])).toEqual([['wt', ['s']]])
+  })
+
   it('archived excluded', () => {
     const m = sidebarModel(base({ projects: [project('p', 0)], sessions: [session('a', 'p', 0, { archivedAt: 5 }), session('b', 'p', 1)] }), {}, [])
     expect(m[0]!.projects[0]!.sessions.map((s) => s.session.id)).toEqual(['b'])

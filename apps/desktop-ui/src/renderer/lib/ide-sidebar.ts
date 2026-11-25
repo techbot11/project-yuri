@@ -3,7 +3,7 @@ import type { IdeApprovalRequest, IdeGroup, IdeProject, IdeSession, IdeSessionSt
 export type Ring = 'working' | 'needs-you' | 'idle'
 export interface SidebarGroup {
   group: IdeGroup | null
-  projects: { project: IdeProject; sessions: { session: IdeSession; ring: Ring }[] }[]
+  projects: { project: IdeProject; sessions: { session: IdeSession; ring: Ring }[]; worktrees: { project: IdeProject; sessions: { session: IdeSession; ring: Ring }[] }[] }[]
 }
 
 /** The sidebar's tree: groups in order (ungrouped last), pinned sessions first, archived ones hidden. */
@@ -17,7 +17,11 @@ export function sidebarModel(state: IdeState, status: Record<string, IdeSessionS
   const projectsIn = (groupId: string | null) => state.projects
     .filter((p) => (p.groupId ?? null) === groupId && !p.parentProjectId)
     .sort((a, b) => a.order - b.order)
-    .map((project) => ({ project, sessions: sessionsOf(project) }))
+    .map((project) => ({
+      project, sessions: sessionsOf(project),
+      // Linked worktrees created from this project, listed under it.
+      worktrees: state.projects.filter((w) => w.parentProjectId === project.id).sort((a, b) => a.order - b.order).map((w) => ({ project: w, sessions: sessionsOf(w) })),
+    }))
   const groups = [...state.groups].sort((a, b) => a.order - b.order).map((group) => ({ group, projects: projectsIn(group.id) }))
   const ungrouped = projectsIn(null)
   return ungrouped.length ? [...groups, { group: null, projects: ungrouped }] : groups
