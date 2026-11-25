@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import '../../styles/ide-git.css'
-import { useIdeStore } from '../../stores/ide'
+import '../../styles/ide-pr.css'
+import { refreshPullRequest, useIdeStore } from '../../stores/ide'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import { ideRequest } from '../../lib/ide-messages'
 import { baseOf } from '../../lib/ide-files'
 import { branchMatch, liveSessionsIn, splitChanges, syncAction, trimOutput } from '../../lib/ide-git'
 import { relativeShort } from '../../lib/ide-graph'
+import { CHECKS_LABEL, STATE_LABEL } from '../../lib/ide-pr'
 import type { IdeGitBranches, IdeGitFile, IdeGitOpResult, IdeGitStatus, IdeProject, IdeStashEntry } from '../../lib/ide-types'
 import { useFocusProjectId } from './FilesView'
 import ChangesSections from './ChangesPanel'
@@ -56,6 +58,9 @@ function GitView({ project }: { project: IdeProject }) {
     window.addEventListener('focus', tick)
     return () => { clearInterval(t); window.removeEventListener('focus', tick) }
   }, [refresh, refreshStashes])
+  // The branch's PR, re-read when the branch changes (and after a push, below).
+  const branch = status?.branch
+  useEffect(() => { if (branch) void refreshPullRequest(project.id) }, [project.id, branch])
   useEffect(() => {
     if (!notice) return
     const t = setTimeout(() => setNotice(null), notice.ok ? 5000 : 12000)
@@ -92,6 +97,7 @@ function GitView({ project }: { project: IdeProject }) {
       const r = await run()
       setNotice({ ok: r.ok, title: `${label} ${r.ok ? 'succeeded' : 'failed'}`, ...(r.output ? { detail: trimOutput(r.output) } : {}) })
       await refresh()
+      if (which === 'push') void refreshPullRequest(project.id)
     }).finally(() => setOp(null))
   }
   const req = (type: string, extra: Record<string, unknown> = {}) => () => ideRequest<IdeGitOpResult>(type, { projectId: project.id, ...extra })
@@ -167,6 +173,7 @@ function GitView({ project }: { project: IdeProject }) {
         <ActionsMenu busy={busy} op={op} hasChanges={staged.length + changes.length > 0} stashes={stashes}
           onFetch={fetchNow} onPull={pullNow} onPush={pushNow} onStash={() => setAsking(true)} onStashOp={stashOp} />
       </div>
+      <PullRequestBar projectId={project.id} />
       {sharedCount > 1 && <div className="ide-shared" role="status">{sharedCount} live sessions share this folder — their changes mix here. Start the next one in a new worktree.</div>}
       {error && <div className="ide-error" role="alert">{error}</div>}
       {notice && (
@@ -183,6 +190,21 @@ function GitView({ project }: { project: IdeProject }) {
         onGenerate={generate} onCommit={commitNow} onSync={syncNow} />
       {asking && <PromptDialog title="Stash changes" description="Optional message — leave blank to use the default WIP label." placeholder="e.g. half-done refactor" confirm="Stash" onDone={stashPush} onCancel={() => setAsking(false)} />}
     </div>
+  )
+}
+
+/** The branch's pull request, under the branch bar; opens it in a tab. */
+function PullRequestBar({ projectId }: { projectId: string }) {
+  const pr = useIdeStore((s) => s.pullRequests[projectId])
+  const open = useIdeWorkspace((s) => s.open)
+  if (!pr) return null
+  return (
+    <button type="button" className="ide-pr-bar" onClick={() => open({ kind: 'pr', projectId, number: pr.number })} title={`${STATE_LABEL[pr.state]} pull request #${pr.number} — ${pr.title}`}>
+      <span className="ide-pr-state" data-state={pr.state}>{STATE_LABEL[pr.state]}</span>
+      <span className="ide-graph-dim">#{pr.number}</span>
+      <span className="ide-pr-bar-title">{pr.title}</span>
+      {pr.checks !== 'none' && <span className="ide-pr-dot" data-checks={pr.checks} role="img" aria-label={CHECKS_LABEL[pr.checks]} title={CHECKS_LABEL[pr.checks]} />}
+    </button>
   )
 }
 

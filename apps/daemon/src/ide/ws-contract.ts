@@ -11,6 +11,7 @@
 //   ide_sessions_set_pinned {id, pinned} · ide_sessions_archive {id} · ide_sessions_unarchive {id}
 //   ide_sessions_set_view {id, view} · ide_sessions_resume {id} · ide_subscribe {sessionId} · ide_unsubscribe {sessionId}
 //   ide_pty_input {sessionId, data} · ide_pty_resize {sessionId, cols, rows} (no reply)
+//   ide_pty_submit {sessionId, text} (types a prompt into a terminal-view agent around the user's draft, then Enter)
 //   ide_chat_send|ide_chat_queue {sessionId, text} · ide_chat_send_now|ide_chat_queue_remove {sessionId, queuedId}
 //   ide_chat_retract|ide_chat_interrupt|ide_chat_models {sessionId}
 //   ide_chat_set_permission_mode|ide_chat_set_model {sessionId, value} · ide_approval_respond {id, answer}
@@ -34,7 +35,7 @@ export const IDE_TYPES: ReadonlySet<string> = new Set([
   'ide_groups_create', 'ide_groups_update', 'ide_groups_remove', 'ide_groups_reorder',
   'ide_sessions_create', 'ide_sessions_rename', 'ide_sessions_remove', 'ide_sessions_reorder', 'ide_sessions_set_pinned',
   'ide_sessions_archive', 'ide_sessions_unarchive', 'ide_sessions_set_view', 'ide_sessions_resume',
-  'ide_subscribe', 'ide_unsubscribe', 'ide_pty_input', 'ide_pty_resize',
+  'ide_subscribe', 'ide_unsubscribe', 'ide_pty_input', 'ide_pty_resize', 'ide_pty_submit',
   'ide_chat_send', 'ide_chat_queue', 'ide_chat_send_now', 'ide_chat_queue_remove', 'ide_chat_retract', 'ide_chat_interrupt',
   'ide_chat_models', 'ide_chat_set_permission_mode', 'ide_chat_set_model', 'ide_approval_respond', 'ide_settings_update',
   'ide_import', ...EDITOR_TYPES, ...GIT_TYPES,
@@ -130,6 +131,7 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
     case 'ide_unsubscribe': streams.unsubscribe(ws, sid); ok(); break;
     case 'ide_pty_input': svc.host().request('pty.input', { sessionId: sid, data: str(payload.data) }).catch(() => {}); break;
     case 'ide_pty_resize': svc.host().request('pty.resize', { sessionId: sid, cols: Number(payload.cols), rows: Number(payload.rows) }).catch(() => {}); break;
+    case 'ide_pty_submit': run(() => { const t = str(payload.text); if (!t.trim()) throw new IdeError('bad_request', 'Nothing to send'); return svc.host().request('pty.submit', { sessionId: sid, text: t }); }); break;
     case 'ide_chat_send': run(() => svc.send(sid, str(payload.text))); break;
     case 'ide_chat_queue': run(() => svc.host().request('chat.queue', { sessionId: sid, text: str(payload.text) })); break;
     case 'ide_chat_send_now': run(() => svc.host().request('chat.sendNow', { sessionId: sid, queuedId: str(payload.queuedId) })); break;

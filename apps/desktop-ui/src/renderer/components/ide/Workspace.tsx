@@ -12,6 +12,7 @@ import EditorPanel, { disposeFileModel } from './EditorPanel'
 import DiffPanel from './DiffPanel'
 import PanelTab from './PanelTab'
 import { TerminalTabPanel } from './TerminalPanel'
+import PullRequestPanel from './PullRequestPanel'
 
 const LAYOUT_KEY = 'yuri_ide_layout'
 
@@ -22,6 +23,7 @@ const components = {
   diff: ({ params }: IDockviewPanelProps<{ projectId: string; path: string; staged: boolean; commit?: string; oldPath?: string }>) =>
     <DiffPanel projectId={params.projectId} path={params.path} staged={params.staged} commit={params.commit} oldPath={params.oldPath} />,
   terminal: ({ params }: IDockviewPanelProps<{ terminalId: string }>) => <TerminalTabPanel terminalId={params.terminalId} />,
+  pr: ({ params }: IDockviewPanelProps<{ projectId: string; number: number }>) => <PullRequestPanel projectId={params.projectId} number={params.number} />,
 } as Record<string, React.FunctionComponent<IDockviewPanelProps>>
 
 /** The project a file path belongs to (the deepest registered folder containing it). */
