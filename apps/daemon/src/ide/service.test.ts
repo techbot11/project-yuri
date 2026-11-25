@@ -150,6 +150,48 @@ describe('IdeService worktrees', { timeout: 30_000 }, () => {
   });
 });
 
+describe('IdeService terminals', () => {
+  it('createTerminal starts a login shell in the host; a script runs exec <command>', async () => {
+    const { svc, requests } = setup(new Set(['/code/yuri', '/code/yuri/app']));
+    const p = svc.addProject('/code/yuri');
+    const t = await svc.createTerminal({ projectId: p.id });
+    expect(t).toMatchObject({ name: 'terminal 1', cwd: '/code/yuri', command: null });
+    const start = requests.find((r) => r.op === 'pty.start')!;
+    expect(start.args).toMatchObject({ sessionId: t.id, args: ['-i', '-l'], cwd: '/code/yuri' });
+    expect(start.args.env.AGENT_WATCH_SKIP).toBe('1');
+    const s = await svc.createTerminal({ projectId: p.id, command: 'pnpm run dev', scriptName: 'dev', cwd: '/code/yuri/app' });
+    expect(s).toMatchObject({ name: 'dev', cwd: '/code/yuri/app', command: 'pnpm run dev', scriptName: 'dev' });
+    expect(requests.filter((r) => r.op === 'pty.start')[1]!.args.args).toEqual(['-i', '-l', '-c', 'exec pnpm run dev']);
+    expect(svc.state().terminals.map((x) => x.id)).toEqual([t.id, s.id]);
+  });
+
+  it('cwd outside the project falls back to the root', async () => {
+    const { svc } = setup();
+    const p = svc.addProject('/code/yuri');
+    expect((await svc.createTerminal({ projectId: p.id, cwd: '/etc' })).cwd).toBe('/code/yuri');
+    expect((await svc.createTerminal({ projectId: p.id, cwd: '../other' })).cwd).toBe('/code/yuri');
+  });
+
+  it('open restarts a lost shell but not a finished script; remove stops the pty', async () => {
+    const { svc, requests } = setup();
+    const p = svc.addProject('/code/yuri');
+    const sh = await svc.createTerminal({ projectId: p.id });
+    const sc = await svc.createTerminal({ projectId: p.id, command: 'make' });
+    requests.length = 0;
+    expect(await svc.openTerminal(sh.id)).toEqual({ running: true });
+    expect(await svc.openTerminal(sc.id)).toEqual({ running: false });
+    expect(requests.filter((r) => r.op === 'pty.start').map((r) => r.args.sessionId)).toEqual([sh.id]);
+    await svc.restartTerminal(sc.id);
+    expect(requests.filter((r) => r.op === 'pty.start').map((r) => r.args.sessionId)).toEqual([sh.id, sc.id]);
+    await svc.removeTerminal(sh.id);
+    expect(requests.some((r) => r.op === 'pty.stop' && r.args.sessionId === sh.id)).toBe(true);
+    expect(svc.state().terminals.map((x) => x.id)).toEqual([sc.id]);
+    await svc.removeProject(p.id);
+    expect(requests.some((r) => r.op === 'pty.stop' && r.args.sessionId === sc.id)).toBe(true);
+    expect(svc.state().terminals).toEqual([]);
+  });
+});
+
 describe('IDE WebSocket contract', () => {
   it('pty data is batched per 16 ms window and only sent to subscribed sockets', async () => {
     const out: Array<{ ws: string; m: any }> = [];

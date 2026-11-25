@@ -27,7 +27,7 @@ export interface IdeSettings {
   chatDefaults: Partial<Record<IdeAdapterId, { permissionMode?: IdePermissionMode; model?: string; effort?: string }>>;
 }
 
-export interface IdeState { projects: IdeProject[]; groups: IdeGroup[]; sessions: IdeSession[]; settings: IdeSettings }
+export interface IdeState { projects: IdeProject[]; groups: IdeGroup[]; sessions: IdeSession[]; terminals: IdeTerminal[]; settings: IdeSettings }
 
 export interface IdeSessionStatus { working: boolean; awaitingInput: boolean; tool: string | null; lastEventAt: number }
 

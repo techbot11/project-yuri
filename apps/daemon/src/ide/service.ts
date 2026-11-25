@@ -5,13 +5,14 @@
 // broadcast as `ide_state` (debounced); live output goes through IdeStreams to subscribed windows only.
 
 import path from 'node:path';
-import type { ChatItem, IdeAdapterId, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeView } from '@yuri/shared-types';
+import type { ChatItem, IdeAdapterId, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
 import type { IdeStore } from '@yuri/memory-engine';
 import type { ApprovalAnswer } from './agents/claude-chat';
-import type { IdeAdapterRegistry } from './agents/core';
+import { resolveUnixShell, type IdeAdapterRegistry } from './agents/core';
 import type { IdeDaemonEvent, OpencodeIdeAdapter } from './agents/opencode';
 import { IdeApprovals, type IdeReply } from './approvals';
 import { ideChildEnv } from './env';
+import { clampToRoot } from './paths';
 import type { HostClient } from './host-client';
 import type { HostEvent } from './host/protocol';
 import { newApprovalId } from './host/chat-manager';
@@ -156,9 +157,10 @@ export class IdeService {
     return removedAll;
   }
 
-  /** Stops everything live in a project (sessions) and drops its editor caches and language servers. */
+  /** Stops everything live in a project (sessions, terminals) and drops its editor caches and language servers. */
   private async forgetProjectLive(id: string): Promise<void> {
     for (const s of this.state().sessions.filter((x) => x.projectId === id)) await this.stopSession(s.id).catch(() => {});
+    for (const t of this.state().terminals.filter((x) => x.projectId === id)) await this.d.host.request('pty.stop', { sessionId: t.id }).catch(() => {});
     const p = this.state().projects.find((x) => x.id === id);
     if (p) this.editor?.forgetProject(id, p.path);
   }
@@ -231,6 +233,65 @@ export class IdeService {
     this.status.delete(id);
     this.syncOpencodeOwned();
     this.changed();
+  }
+
+  // ── plain terminals (separate from agent sessions; their PTYs live in the session host) ──
+  terminal(id: string): IdeTerminal | undefined { return this.state().terminals.find((t) => t.id === id); }
+
+  /** A login shell, or a login shell running one command (a project script), in the project or a folder inside it. */
+  async createTerminal(o: { projectId: string; name?: string; cwd?: string; command?: string; scriptName?: string }): Promise<IdeTerminal> {
+    const project = this.state().projects.find((p) => p.id === o.projectId);
+    if (!project) throw new IdeError('not_found', 'Project not found');
+    if (!this.d.exists(project.path)) throw new IdeError('folder_missing', 'That folder no longer exists');
+    const cwd = (o.cwd && clampToRoot(project.path, o.cwd)) || project.path;
+    const command = o.command?.trim() || null;
+    const n = this.state().terminals.filter((t) => t.projectId === project.id).length;
+    const t = this.d.store.addTerminal({
+      projectId: project.id, name: o.name?.trim() || o.scriptName?.trim() || `terminal ${n + 1}`, cwd, command, scriptName: o.scriptName?.trim() || null,
+    });
+    this.changed();
+    await this.startTerminal(t);
+    return t;
+  }
+
+  /**
+   * Makes sure a terminal is running when its tab opens: a plain shell is started again after the host lost it;
+   * a script that has finished is NOT re-run (that is Restart's job). Answers whether it is running.
+   */
+  async openTerminal(id: string): Promise<{ running: boolean }> {
+    const t = this.terminal(id);
+    if (!t) throw new IdeError('not_found', 'Terminal not found');
+    const snap = await this.d.host.request<{ sessions: { id: string }[] }>('snapshot');
+    if (snap.sessions.some((x) => x.id === id)) return { running: true };
+    if (t.command) return { running: false };
+    await this.startTerminal(t);
+    return { running: true };
+  }
+
+  async restartTerminal(id: string): Promise<void> {
+    const t = this.terminal(id);
+    if (!t) throw new IdeError('not_found', 'Terminal not found');
+    await this.d.host.request('pty.stop', { sessionId: id }).catch(() => {});
+    await this.startTerminal(t);
+  }
+
+  renameTerminal(id: string, name: string): void {
+    if (!name.trim()) throw new IdeError('bad_request', 'Give the terminal a name');
+    this.d.store.renameTerminal(id, name.trim());
+    this.changed();
+  }
+
+  async removeTerminal(id: string): Promise<void> {
+    await this.d.host.request('pty.stop', { sessionId: id }).catch(() => {});
+    this.d.store.removeTerminal(id);
+    this.changed();
+  }
+
+  private async startTerminal(t: IdeTerminal): Promise<void> {
+    if (!this.d.exists(t.cwd)) throw new IdeError('folder_missing', 'That folder no longer exists');
+    const shell = resolveUnixShell();
+    const args = t.command ? ['-i', '-l', '-c', `exec ${t.command}`] : ['-i', '-l'];
+    await this.d.host.request('pty.start', { sessionId: t.id, file: shell, args, cwd: t.cwd, env: ideChildEnv(process.env, {}) });
   }
 
   // ── chat ──

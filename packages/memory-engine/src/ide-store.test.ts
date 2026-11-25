@@ -94,4 +94,16 @@ describe('IdeStore', () => {
     expect(st.sessions).toHaveLength(0);
     expect(store.syncWorktreeProjects(parent.id, [{ path: '/r/.worktree/a', branch: 'a' }, { path: '/elsewhere/c', branch: 'c' }, { path: '/elsewhere/d', branch: null }])).toEqual({ added: [], removed: [] });
   });
+  it('terminals round-trip and go with their project', () => {
+    const p = project('/t');
+    const t = store.addTerminal({ projectId: p.id, name: 'terminal 1', cwd: '/t', command: null, scriptName: null });
+    const s = store.addTerminal({ projectId: p.id, name: 'dev', cwd: '/t/app', command: 'pnpm run dev', scriptName: 'dev' });
+    expect(t.id).toMatch(/^t_[0-9a-f]{8}$/);
+    store.renameTerminal(t.id, 'shell');
+    expect(store.state().terminals).toEqual([{ ...t, name: 'shell' }, s]);
+    store.removeTerminal(s.id);
+    expect(store.state().terminals.map((x) => x.id)).toEqual([t.id]);
+    store.removeProject(p.id);
+    expect(store.state().terminals).toEqual([]);
+  });
 });

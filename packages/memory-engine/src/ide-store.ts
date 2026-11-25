@@ -1,8 +1,8 @@
-// Yuri IDE store: the user's projects, groups, agent sessions and IDE settings (tables in db.ts
+// Yuri IDE store: the user's projects, groups, agent sessions, plain terminals and IDE settings (tables in db.ts
 // migrate()). Synchronous like every store here; ids are short random strings.
 
 import { randomUUID } from 'node:crypto';
-import type { IdeGroup, IdeProject, IdeSession, IdeSettings, IdeState } from '@yuri/shared-types';
+import type { IdeGroup, IdeProject, IdeSession, IdeSettings, IdeState, IdeTerminal } from '@yuri/shared-types';
 import type { DB } from './db';
 
 const newId = (): string => randomUUID().replace(/-/g, '').slice(0, 8);
@@ -24,6 +24,10 @@ const toSession = (r: Row): IdeSession => ({
   order: r.ord, createdAt: r.created_at, lastActiveAt: r.last_active_at ?? null, archivedAt: r.archived_at ?? null,
 });
 
+const toTerminal = (r: Row): IdeTerminal => ({
+  id: r.id, projectId: r.project_id, name: r.name, cwd: r.cwd, command: r.command ?? null, scriptName: r.script_name ?? null, createdAt: r.created_at,
+});
+
 const PROJECT_COLS: Record<string, string> = {
   name: 'name', path: 'path', color: 'color', groupId: 'group_id', badge: 'badge', parentProjectId: 'parent_project_id',
   worktreeBranch: 'worktree_branch', packageManager: 'package_manager', worktreeSetup: 'worktree_setup', worktreeCleanup: 'worktree_cleanup',
@@ -41,6 +45,7 @@ export class IdeStore {
       groups: (this.db.prepare('SELECT * FROM ide_groups ORDER BY ord, rowid').all() as Row[]).map(toGroup),
       projects: (this.db.prepare('SELECT * FROM ide_projects ORDER BY ord, rowid').all() as Row[]).map(toProject),
       sessions: (this.db.prepare('SELECT * FROM ide_sessions ORDER BY project_id, ord, rowid').all() as Row[]).map(toSession),
+      terminals: (this.db.prepare('SELECT * FROM ide_terminals ORDER BY created_at, rowid').all() as Row[]).map(toTerminal),
       settings: this.settings(),
     };
   }
@@ -58,6 +63,7 @@ export class IdeStore {
   removeProject(id: string): void {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM ide_sessions WHERE project_id = ?').run(id);
+      this.db.prepare('DELETE FROM ide_terminals WHERE project_id = ?').run(id);
       this.db.prepare('DELETE FROM ide_projects WHERE id = ?').run(id);
     })();
   }
@@ -115,6 +121,16 @@ export class IdeStore {
     const stmt = this.db.prepare('UPDATE ide_sessions SET ord = ? WHERE id = ? AND project_id = ?');
     this.db.transaction(() => ids.forEach((id, i) => stmt.run(i, id, projectId)))();
   }
+
+  // ── plain terminals (ids start `t_`, never colliding with session ids in the session host) ──
+  addTerminal(t: Omit<IdeTerminal, 'id' | 'createdAt'>): IdeTerminal {
+    const terminal: IdeTerminal = { ...t, id: `t_${newId()}`, createdAt: Date.now() };
+    this.db.prepare('INSERT INTO ide_terminals (id, project_id, name, cwd, command, script_name, created_at) VALUES (?,?,?,?,?,?,?)').run(
+      terminal.id, terminal.projectId, terminal.name, terminal.cwd, terminal.command, terminal.scriptName, terminal.createdAt);
+    return terminal;
+  }
+  renameTerminal(id: string, name: string): void { this.db.prepare('UPDATE ide_terminals SET name = ? WHERE id = ?').run(name, id); }
+  removeTerminal(id: string): void { this.db.prepare('DELETE FROM ide_terminals WHERE id = ?').run(id); }
 
   // ── settings ──
   settings(): IdeSettings {

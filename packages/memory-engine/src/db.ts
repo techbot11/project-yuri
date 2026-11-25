@@ -470,6 +470,10 @@ export function migrate(db: DB): void {
     );
     CREATE INDEX IF NOT EXISTS ide_sessions_project ON ide_sessions(project_id);
     CREATE TABLE IF NOT EXISTS ide_settings ( key TEXT PRIMARY KEY, value TEXT NOT NULL );
+    CREATE TABLE IF NOT EXISTS ide_terminals (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, cwd TEXT NOT NULL,
+      command TEXT, script_name TEXT, created_at INTEGER NOT NULL
+    );
   `);
   addColumnIfMissing(db, 'vault_notes', 'file_mtime', 'REAL');
   addColumnIfMissing(db, 'vault_notes', 'file_size', 'INTEGER');
