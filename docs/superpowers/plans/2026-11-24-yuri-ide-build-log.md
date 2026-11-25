@@ -38,3 +38,30 @@ Fallback order: `console-nvidia/nvidia/nemotron-3-ultra-550b-a55b` → an openco
 Phase 1 is code-complete and green on every automated check. opencode delegation did not deliver: three free/cheap
 models each wrote little or nothing in 10+ minutes, so Claude implemented Tasks 1–18 directly. Before trying opencode
 again, test one tiny task end to end (a 10-line change) to separate a model problem from a run-setup problem.
+
+## Phase 2 tasks (the editor)
+
+Implementer: Claude directly (opencode was not used after Phase 1's stalls). Plan:
+`docs/superpowers/plans/2026-11-25-yuri-ide-phase-2.md`.
+
+| Task | Rounds | Outcome | Commit | Notes |
+|---|---|---|---|---|
+| 1 Explorer + gitignore | 1 fix | done | a0d31b1 | 8 tests. Writes also checked through symlinks (realpath of the target or its nearest existing folder); saves carry `expectMtimeMs` → `stale`. Duplicate-in-place fixed vs the reference (it refused copying a file onto its own name before uniquing). |
+| 2 Search + symbols | — | done | dd8ad41 | 10 tests; rg and the JS scan both exercised. rg paths' leading `./` stripped. |
+| 3 Git + worktree | 1 fix | done | 5405c3d | 8 tests. Fixed a reference bug: `discard` of tracked + untracked paths in one `checkout` aborted the whole list; now split via `ls-files`. |
+| 4 Language servers | — | done | 0dd66a9 | 6 tests against a fake stdio server. All three servers pinned (gopls v0.20.0, ts-ls 5.1.3 + typescript 5.9.3 with `--ignore-scripts`, jdtls 1.50.0 sha256-checked) where the reference floated `latest`. Failed starts retry after 60 s. |
+| 5 Editor contract, wiring, Trash IPC | — | done | 64a8362 | 4 contract tests + 1 service worktree test + 2 trash-guard tests. |
+| 6 Monaco, LSP client, workspace store | — | done | c4b2263 | 14 tests. Monaco 0.55.1 (the reference's); TS/JS built-in features off so the LSP is the one source. |
+| 7 Panes, editor, diff | — | done | 615d638 | 4 revert-hunk tests. Renderer build needed `--max-old-space-size=8192` (Monaco OOMed the default heap): set in the `build` script. Workspace is a lazy chunk, so Yuri's own window does not load Monaco (Dashboard chunk 9.5 MB → 1 MB). |
+| 8 Files view, search, quick open | 1 fix | done | 90e156e | 6 tests (fuzzy ranking needed a basename-substring path). |
+| 9 Changes panel, worktree offer | — | done | 227f6ce | 5 tests; worktree projects now listed under their parent in the sidebar. |
+| 10 Verification + docs | — | see below | (this commit) | |
+
+## Phase 2 summary (2026-11-25)
+
+Code-complete and green: workspace typecheck 23/23, tests daemon 3091 (25 opt-in live skipped) + desktop-ui 822 +
+memory-engine 209, build 13/13, name gate clean. Live smoke outside the repo: `IdeLsp` installed the pinned
+typescript-language-server into a scratch dir, published "Type 'string' is not assignable to type 'number'." and
+answered hover in ~4 s. NOT done: the manual app walk (`docs/TESTING-yuri-ide.md` §7: tree actions, Trash, Finder
+drop, dockview tabs, Go/Java servers) and a packaged-app check; Go (gopls install) and Java (jdtls download) were not
+run live.

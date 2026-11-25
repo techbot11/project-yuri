@@ -144,6 +144,8 @@ Quick local typecheck of one app without turbo overhead:
 | Standalone Agent Notch skeleton (own Electron main running `WatchEngine`, reuses the renderer notch UI via `@yuri-ui` alias; no daemon/voice; `pnpm --filter @yuri/notch dev:standalone`; NEVER run alongside Yuri's notch watch — both bind `hook.sock`; not in `pnpm package`) | `apps/notch/` |
 | Yuri IDE, daemon side: store (`packages/memory-engine/src/ide-store.ts`, tables `ide_*`), service, WS contract, approvals (`ide-`), opencode on the USER's service, notch rows, import, boot | `apps/daemon/src/ide/{service,ws-contract,approvals,boot,rows,import,env,paths}.ts`, `ide/agents/{core,claude-launcher,claude-chat,opencode}.ts`; types `packages/shared-types/src/ide.ts` |
 | Yuri IDE session host: a DETACHED process (`dist/yuri-ide-host.cjs`) owning every PTY (node-pty) and Claude chat (Agent SDK) so sessions survive daemon restarts; 0600 socket `~/.yuri/ide/host.sock`; reused only when `ping` reports the daemon's bundle hash; the daemon never stops it, Electron main does on quit | `apps/daemon/src/ide/host/*`, `ide/{host-runtime,host-client}.ts`; hook plugin `apps/daemon/resources/yuri-ide-events/` (bridge is `.cjs`) |
+| Yuri IDE editor, daemon side: file explorer (`IdeFiles`: project-relative paths, symlink-safe writes, stale-mtime saves, 30 s file list + fs.watch), gitignore frames, search (`rg` argv, JS fallback), regex symbol index, git status/stage/discard/file versions, worktree create (`.worktree/<name>`), language servers (pinned gopls / typescript-language-server / jdtls under `~/.yuri/ide/lsp`, method allowlist) | `apps/daemon/src/ide/{editor,editor-contract,fs,gitignore,search,symbols}.ts`, `ide/git/{git,worktree}.ts`, `ide/lsp/{install,specs,connection,manager}.ts` |
+| Yuri IDE editor, renderer: tabbed panes (dockview, lazy chunk with Monaco), editor + diff panels, LSP client (Monaco providers over the WS), files view + tree actions, search, quick open (⌘P, `@` symbols), Changes panel; Trash via main `ide-trash` (`main/ide-trash.ts` guard) | `components/ide/{Workspace,EditorPanel,DiffPanel,PanelTab,FilesView,FileTree,SearchPanel,QuickOpen,ChangesPanel}.tsx`, `lib/ide-{lang,monaco,monaco-theme,lsp,lsp-convert,panels,diff,files,git}.ts`, `stores/ideWorkspace.ts`, `styles/ide-editor.css` |
 | Yuri IDE renderer: whole-window mode (`stores/mode.ts`, ⌘⇧Y), shell + corner avatar, sidebar, session pane, chat, terminal; types mirrored in `lib/ide-types.ts` | `apps/desktop-ui/src/renderer/components/ide/*`, `stores/{ide,mode}.ts`, `lib/ide-{messages,types,sidebar,chat,avatar}.ts`, `styles/ide.css`; manual walk `docs/TESTING-yuri-ide.md` |
 
 A config field touched in the UI generally flows: **renderer store → `sendRawJSON({type:'update_*'})`
@@ -304,7 +306,13 @@ Reject all N sit BELOW the list, answer `once` each (never `always`) and only th
 `ide_opencode {available}`, `ide_session_exit`, and — to sockets that sent `ide_subscribe {sessionId}` only, batched 16 ms —
 `ide_pty {sessionId, data}` and `ide_chat {sessionId, items}`. `ide_pty_input` / `ide_pty_resize` are never queued in the
 outbox. IDE tool approvals ride the shared channel with ids `ide-…` (`who` = session name); `handlePermissionReply`
-order is `aw-` → `ide-` → `yuri-` → brain. Questions, plans and forms stay in the IDE (`ide_approval` only). No timeout.
+order is `aw-` → `ide-` → `yuri-` → brain. Questions, plans and forms stay in the IDE (`ide_approval` only). No timeout. Editor (`ide/editor-contract.ts`, all answered by `ide_result`; a file op's `{ok:false, error}` is DATA, the request
+itself fails only for an unknown project or bad request): `ide_fs_{read_dir,list_files,read_file,write_file,rename,create_file,
+create_dir,copy,import,trash_target,trashed,search}`, `ide_symbols_list`, `ide_git_{status,stage,unstage,discard,file_versions}`,
+`ide_lsp_{ensure,request,notify}` (request/notify limited to `LSP_REQUESTS`/`LSP_NOTIFICATIONS`), and `ide_worktree_create
+{projectId, name}` → a child `IdeProject`. Daemon BROADCAST: `ide_lsp_status {status}`, `ide_lsp_diagnostics {projectId,
+languageId, uri, diagnostics}`. Trash: the daemon resolves the path (`ide_fs_trash_target`), main moves it (`ide-trash`,
+refuses `/`, home and anything shallower than 3 segments), then `ide_fs_trashed` drops the file-list cache.
 
 **Activity paging messages** (`activity-page.ts`, `stores/activity.ts`). UI → daemon: `get_activity_page`
 (`{request: {before?: {ts, id}, kinds?, statuses?, query?, limit?, seq}}`). Daemon → UI, ASKING window only:
