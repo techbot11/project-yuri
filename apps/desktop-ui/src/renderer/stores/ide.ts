@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ChatItem, IdeApprovalRequest, IdeSessionStatus, IdeState } from '../lib/ide-types'
+import type { ChatItem, IdeApprovalRequest, IdeLspStatus, IdeSessionStatus, IdeState } from '../lib/ide-types'
 
 /** Yuri IDE state as the daemon reports it. Terminal bytes are NOT here: they go straight to xterm (ideTerminalBus). */
 export interface IdeStoreState {
@@ -10,6 +10,8 @@ export interface IdeStoreState {
   approvals: IdeApprovalRequest[]
   opencodeAvailable: boolean
   exited: Record<string, number | null>
+  /** Language server state per `projectId::languageId` (ide_lsp_status). */
+  lsp: Record<string, IdeLspStatus>
   /** The session open in the centre pane. */
   activeSessionId: string | null
   setActiveSession(id: string | null): void
@@ -23,6 +25,7 @@ export const useIdeStore = create<IdeStoreState>((set) => ({
   approvals: [],
   opencodeAvailable: false,
   exited: {},
+  lsp: {},
   activeSessionId: null,
   setActiveSession: (id) => set({ activeSessionId: id }),
 }))

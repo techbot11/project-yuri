@@ -4,6 +4,7 @@
 
 import type { ChatItem } from './ide-types'
 import type { IdeStoreApi } from '../stores/ide'
+import { ideLspBus } from './ide-lsp'
 
 // ── terminal bytes ──
 type Listener = (data: string) => void
@@ -92,6 +93,12 @@ export function applyIdeMessage(store: IdeStoreApi, msg: Record<string, any>): b
       return true
     case 'ide_session_exit':
       store.setState({ exited: { ...s.exited, [msg.sessionId]: typeof msg.code === 'number' ? msg.code : null } })
+      return true
+    case 'ide_lsp_status':
+      if (isObj(msg.status)) store.setState({ lsp: { ...s.lsp, [`${msg.status.projectId}::${msg.status.languageId}`]: msg.status } })
+      return true
+    case 'ide_lsp_diagnostics':
+      if (typeof msg.uri === 'string') ideLspBus.diagnostics({ uri: msg.uri, diagnostics: Array.isArray(msg.diagnostics) ? msg.diagnostics : [] })
       return true
     default:
       return false

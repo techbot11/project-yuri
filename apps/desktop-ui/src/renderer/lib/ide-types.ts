@@ -39,3 +39,35 @@ export type ChatItem = {
   kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'tool_result' | 'system' | 'error';
   id: string; text?: string; tool?: string; input?: unknown; output?: string; partial?: boolean; at: number;
 };
+
+// ── Phase 2: the editor ──
+
+export interface IdeDirEntry { name: string; path: string; kind: 'dir' | 'file' | 'symlink'; ignored?: boolean }
+
+export type IdeFileRead =
+  | { path: string; kind: 'text'; size: number; mtimeMs: number; content: string }
+  | { path: string; kind: 'binary' | 'too-large'; size: number }
+  | { path: string; kind: 'error'; error: string };
+
+export type IdeFsResult =
+  | { ok: true; path?: string; size?: number; mtimeMs?: number }
+  | { ok: false; error: string; code?: 'stale' };
+
+export interface IdeSearchOptions { caseSensitive?: boolean; wholeWord?: boolean; include?: string[]; exclude?: string[] }
+export interface IdeSearchMatch { path: string; line: number; column: number; snippet: string }
+
+export type IdeSymbolKind = 'function' | 'class' | 'interface' | 'type' | 'enum' | 'const';
+export interface IdeSymbol { name: string; kind: IdeSymbolKind; path: string; line: number; col: number }
+
+export interface IdeGitFile {
+  path: string; oldPath?: string; index: string | null; worktree: string | null;
+  untracked: boolean; staged: boolean; isDir?: boolean;
+}
+export interface IdeGitStatus {
+  enabled: boolean; branch: string | null; upstream: string | null; hasRemote: boolean;
+  ahead: number; behind: number; files: IdeGitFile[];
+}
+export interface IdeFileVersions { original: string | null; modified: string | null }
+
+export type IdeLspState = 'idle' | 'installing' | 'starting' | 'ready' | 'unavailable' | 'error';
+export interface IdeLspStatus { projectId: string; languageId: string; state: IdeLspState; detail?: string }

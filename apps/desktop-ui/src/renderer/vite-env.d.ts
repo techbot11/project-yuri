@@ -5,6 +5,12 @@ declare module '*?worker&url' {
   export default src
 }
 
+/** Vite's worker constructor import (Monaco's language workers). */
+declare module '*?worker' {
+  const WorkerCtor: { new (): Worker }
+  export default WorkerCtor
+}
+
 /** Image imports resolve to a URL Vite emits (or inlines) at build time. */
 declare module '*.png' {
   const src: string
