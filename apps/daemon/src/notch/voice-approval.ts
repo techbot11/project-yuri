@@ -1,4 +1,5 @@
-// Voice approval of the user's OWN coding agent's request (an `aw-` request): the pure policy.
+// Voice approval of the user's OWN coding agent's request (an `aw-` request from the notch's agent watch, or an
+// `ide-` tool approval from Yuri IDE): the pure policy.
 // Only the owner's voice may answer, and never "always" — a permanent grant needs a tap.
 export type VoiceRefusal =
   | 'disabled' | 'no_owner' | 'speaker_unavailable' | 'continuous_mode' | 'unknown_speaker'
@@ -77,7 +78,7 @@ export interface VoiceApprovalDeps {
   continuous(): boolean
   speakerFresh(): boolean
   currentPerson(): { id: string; isNew: boolean } | undefined
-  /** Newest pending APPROVAL of the user's own agent (an `aw-` request); never Yuri's own. */
+  /** Newest pending APPROVAL of the user's own agents (`aw-` notch request or `ide-` IDE tool card); never Yuri's own. */
   newestPending(): { id: string; canAnswer: boolean } | null
   reply(id: string, reply: 'once' | 'reject'): boolean
 }
@@ -96,7 +97,7 @@ export function answerApproval(deps: VoiceApprovalDeps, decision: string): strin
     continuous: deps.continuous(),
     speakerFresh: deps.speakerFresh(),
     currentPerson: deps.currentPerson(),
-    pending: pending && pending.id.startsWith('aw-') ? pending : null,
+    pending: pending && (pending.id.startsWith('aw-') || pending.id.startsWith('ide-')) ? pending : null,
   })
   if (!r.ok) return REFUSAL_SPEECH[r.reason]
   if (!deps.reply(r.id, r.reply)) return 'That one was already answered.'

@@ -792,8 +792,21 @@ export class DaemonServer {
       continuous: () => this.liveContinuous,
       speakerFresh: () => speakerIsFresh(this.lastUtteranceSpeaker, this.currentPerson?.id, Date.now()),
       currentPerson: () => this.currentPerson && { id: this.currentPerson.id, isNew: this.currentPerson.isNew },
-      newestPending: () => this.agentWatch.newestPending('approval'),
-      reply: (id, reply) => this.agentWatch.reply(id, reply),
+      // The newest of the notch's approvals and Yuri IDE's tool cards (its questions, plans and forms stay on screen).
+      newestPending: () => {
+        const aw = this.agentWatch.newestPending('approval');
+        const ide = (this.ide?.approvals.pending_() ?? []).filter((r) => r.kind === 'tool').reduce<{ id: string; createdAt: number } | null>((a, b) => (!a || b.createdAt >= a.createdAt ? b : a), null);
+        if (ide && (!aw || ide.createdAt >= aw.askedAt)) return { id: ide.id, canAnswer: true };
+        return aw;
+      },
+      reply: (id, reply) => {
+        if (id.startsWith('ide-')) {
+          if (!this.ide?.approvals.has(id)) return false;
+          void this.ide.replyApproval(id, reply).catch(() => {});
+          return true;
+        }
+        return this.agentWatch.reply(id, reply);
+      },
     }, decision));
 
     // Let Yuri introspect her own parallel thinking ("what are you working on?").

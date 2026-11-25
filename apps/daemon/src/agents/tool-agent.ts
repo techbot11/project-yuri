@@ -811,7 +811,7 @@ export class ToolAgentImpl implements ToolAgent {
     this.registry.register({
       name: 'answer_approval',
       description:
-        "Answers the newest pending approval from the user's own coding agent (Claude Code or OpenCode in their terminal). It works only for the owner's voice and never grants \"always\". It never applies to Yuri's own approvals (those use her own approval cards). If it is refused, say the result aloud.",
+        "Answers the newest pending approval from the user's own coding agent (Claude Code or OpenCode in their terminal, or a session in Yuri IDE). It works only for the owner's voice and never grants \"always\". It never applies to Yuri's own approvals (those use her own approval cards). If it is refused, say the result aloud.",
       parameters: {
         decision: { type: 'string', description: 'approve or deny', required: true, enum: ['approve', 'deny'] },
       },

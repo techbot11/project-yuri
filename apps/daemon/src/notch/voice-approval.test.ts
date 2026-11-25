@@ -63,6 +63,15 @@ describe('answerApproval', () => {
     expect(answerApproval(mk({ newestPending: () => ({ id: 'yuri-1', canAnswer: true }) }, r), 'approve')).toContain('nothing waiting')
     expect(r).toEqual([])
   })
+  it('approves an ide- card for the owner, never always, never a non-owner', () => {
+    const r: Array<[string, string]> = []
+    const ide = { newestPending: () => ({ id: 'ide-abc', canAnswer: true }) }
+    expect(answerApproval(mk(ide, r), 'approve')).toBe('Approved.')
+    expect(answerApproval(mk(ide, r), 'always')).toContain('Always')
+    expect(answerApproval(mk({ ...ide, currentPerson: () => ({ id: 'x', isNew: false }) }, r), 'approve')).toContain('not sure')
+    expect(answerApproval(mk({ ...ide, speakerFresh: () => false }, r), 'approve')).toContain("don't recognise")
+    expect(r).toEqual([['ide-abc', 'once']])
+  })
   it('says already answered when reply returns false', () => {
     expect(answerApproval(mk({ reply: () => false }), 'approve')).toBe('That one was already answered.')
   })
