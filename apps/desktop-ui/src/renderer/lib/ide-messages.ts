@@ -70,10 +70,11 @@ export function applyIdeMessage(store: IdeStoreApi, msg: Record<string, any>): b
       const byId = new Map(prev.map((i) => [i.id, i] as const))
       const order = prev.map((i) => i.id)
       for (const item of (Array.isArray(msg.items) ? msg.items : []) as ChatItem[]) {
+        if (item.removed) { byId.delete(item.id); continue }
         if (!byId.has(item.id)) order.push(item.id)
         byId.set(item.id, item)
       }
-      store.setState({ chat: { ...s.chat, [msg.sessionId]: order.map((id) => byId.get(id)!) } })
+      store.setState({ chat: { ...s.chat, [msg.sessionId]: order.filter((id) => byId.has(id)).map((id) => byId.get(id)!) } })
       return true
     }
     case 'ide_chat_queue':

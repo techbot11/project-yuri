@@ -151,3 +151,30 @@ describe('Claude chat in the host', () => {
     expect(fq.options).toMatchObject({ mcpServers: { 'yuri-ide': { command: '/n' } }, allowedTools: ['mcp__yuri-ide__list_sessions'] });
   });
 });
+
+describe('chat retract', () => {
+  it('takes back the user message when nothing answered it yet', async () => {
+    const { fq, events, mgr } = setup();
+    mgr.send('s1', 'first try');
+    await tick(20);
+    const user = chatItems(events).find((i) => i.kind === 'user')!;
+    const r = await mgr.retract('s1');
+    expect(r).toEqual({ text: 'first try' });
+    await tick(20);
+    expect(chatItems(events).at(-1)).toMatchObject({ id: user.id, removed: true });
+    expect(mgr.items('s1').some((i) => i.id === user.id)).toBe(false);
+    expect(fq.options).toBeTruthy();
+  });
+
+  it('removes nothing once the agent started answering', async () => {
+    const { fq, events, mgr } = setup();
+    mgr.send('s1', 'hello');
+    fq.push({ type: 'assistant', message: { id: 'm9', content: [{ type: 'text', text: 'Hi' }] } });
+    await tick(20);
+    const before = mgr.items('s1').length;
+    expect(await mgr.retract('s1')).toBeNull();
+    await tick(20);
+    expect(mgr.items('s1').length).toBe(before);
+    expect(chatItems(events).some((i) => i.removed)).toBe(false);
+  });
+});

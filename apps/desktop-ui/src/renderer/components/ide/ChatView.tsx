@@ -142,8 +142,17 @@ function Composer({ session, working, queue }: { session: IdeSession; working: b
           ))}
         </div>
       )}
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder={working ? 'Queue a message…' : 'Message the agent…'}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} aria-label="Message" />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3}
+        placeholder={working ? (isClaude ? 'Queue a message… (Esc takes your last message back)' : 'Queue a message…') : 'Message the agent…'}
+        onKeyDown={(e) => {
+          // Esc with an empty draft while the turn runs: stop it and, if nothing answered yet, take the message back.
+          if (e.key === 'Escape' && isClaude && working && !text.trim()) {
+            e.preventDefault()
+            void ideRequest<{ text: string } | null>('ide_chat_retract', { sessionId: session.id }).then((r) => { if (r?.text) setText(r.text) }).catch(() => {})
+            return
+          }
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
+        }} aria-label="Message" />
       <div className="ide-composer-bar">
         {isClaude && (
           <select aria-label="Permission mode" defaultValue="ask" onChange={(e) => void ideRequest('ide_chat_set_permission_mode', { sessionId: session.id, value: e.target.value }).catch(() => {})}>

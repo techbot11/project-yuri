@@ -21,6 +21,12 @@ describe('applyIdeMessage', () => {
     expect(useIdeStore.getState().chat.s1!.map((i) => [i.id, i.text])).toEqual([['a', 'hi'], ['b', 'Hello']])
   })
 
+  it('a removed item (retract) leaves the transcript', () => {
+    applyIdeMessage(useIdeStore, { type: 'ide_chat', sessionId: 's2', items: [{ id: 'a', kind: 'assistant', text: 'x', at: 1 }, { id: 'u', kind: 'user', text: 'oops', at: 2 }] })
+    applyIdeMessage(useIdeStore, { type: 'ide_chat', sessionId: 's2', items: [{ id: 'u', kind: 'user', text: 'oops', at: 2, removed: true }, { id: 'z', kind: 'user', text: 'never seen', at: 3, removed: true }] })
+    expect(useIdeStore.getState().chat.s2!.map((i) => i.id)).toEqual(['a'])
+  })
+
   it('ide_approval then ide_approval_resolved removes it', () => {
     applyIdeMessage(useIdeStore, { type: 'ide_approval', request: { id: 'ide-1', sessionId: 's1', kind: 'tool', title: 't', detail: '', canAlways: true, createdAt: 1 } })
     expect(useIdeStore.getState().approvals).toHaveLength(1)

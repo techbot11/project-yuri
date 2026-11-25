@@ -85,13 +85,20 @@ export class ChatManager {
     if (s.queue.length !== before) this.emitQueue(sessionId, s);
   }
 
-  /** Takes back the newest queued message (not yet sent). */
-  retract(sessionId: string): boolean {
+  /**
+   * Esc in the composer: stops the turn and, if the newest item is still the user's message (nothing answered
+   * it yet), takes it back so its text returns to the draft. The removal goes out once as `removed: true`.
+   */
+  async retract(sessionId: string): Promise<{ text: string } | null> {
     const s = this.sessions.get(sessionId);
-    if (!s || !s.queue.length) return false;
-    s.queue.pop();
-    this.emitQueue(sessionId, s);
-    return true;
+    if (!s) return null;
+    const last = [...s.items.values()].at(-1);
+    await s.conn.interrupt().catch(() => {});
+    if (last?.kind !== 'user' || [...s.items.values()].at(-1) !== last) return null;
+    s.items.delete(last.id);
+    s.dirty.set(last.id, { ...last, removed: true });
+    if (!this.timer) { this.timer = setTimeout(() => this.flush(), this.flushMs); this.timer.unref?.(); }
+    return { text: last.text ?? '' };
   }
 
   respond(approvalId: string, answer: ApprovalAnswer): boolean {
