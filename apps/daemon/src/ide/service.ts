@@ -165,11 +165,6 @@ export class IdeService {
     if (p) this.editor?.forgetProject(id, p.path);
   }
 
-  /** Phase 2's "New worktree" in the new-session dialog: a new branch `name`. */
-  async createWorktreeProject(projectId: string, name: string): Promise<IdeProject> {
-    return (await this.createWorktree(projectId, { branch: name.trim(), newBranch: true })).project;
-  }
-
   // ── sessions ──
   session(id: string): IdeSession | undefined { return this.state().sessions.find((s) => s.id === id); }
 

@@ -5,7 +5,8 @@ import FilesView from './FilesView'
 import { ideRequest } from '../../lib/ide-messages'
 import { ideNative, sidebarModel, type Ring } from '../../lib/ide-sidebar'
 import { liveSessionsIn, worktreeName } from '../../lib/ide-git'
-import type { IdeAdapterId, IdeProject, IdeSession, IdeView } from '../../lib/ide-types'
+import { CreateWorktreeDialog, ProjectScriptsDialog, createWorktree, deleteWorktree, type WorktreeCreated } from './WorktreeDialogs'
+import type { IdeAdapterId, IdeProject, IdeSession, IdeTerminal, IdeView } from '../../lib/ide-types'
 
 const AGENT_LABEL: Record<IdeAdapterId, string> = { claude: 'Claude Code', opencode: 'opencode', plain: 'Terminal' }
 
@@ -19,6 +20,9 @@ export default function Sidebar() {
   // Always (re)open the tab: an already-active session whose tab was closed must come back.
   const setActive = (id: string) => { setActiveSession(id); useIdeWorkspace.getState().open({ kind: 'session', sessionId: id }) }
   const [newFor, setNewFor] = useState<IdeProject | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; project: IdeProject } | null>(null)
+  const [worktreeFor, setWorktreeFor] = useState<IdeProject | null>(null)
+  const [scriptsFor, setScriptsFor] = useState<IdeProject | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -40,6 +44,17 @@ export default function Sidebar() {
         + (r.skipped.length ? ` Skipped ${r.skipped.length}: ${r.skipped.map((s) => `${s.path} (${s.reason})`).join(', ')}.` : ''))
     } catch (e) { setError((e as Error).message) }
   }
+
+  const openMenu = (e: React.MouseEvent, project: IdeProject) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, project }) }
+  const newTerminal = async (p: IdeProject) => {
+    try { const t = await ideRequest<IdeTerminal>('ide_terminals_create', { projectId: p.id }); useIdeWorkspace.getState().open({ kind: 'terminal', terminalId: t.id }) } catch (e) { setError((e as Error).message) }
+  }
+  const worktreeMade = (r: WorktreeCreated) => {
+    setWorktreeFor(null)
+    setNotice(`Worktree ${r.project.worktreeBranch ?? r.project.name} is ready.${r.copied.length ? ` Copied ${r.copied.join(', ')}.` : ''}${r.setupCommand ? ' Its setup script is running in a terminal.' : ''}`)
+  }
+  const removeWorktree = async (p: IdeProject) => { setError(null); const err = await deleteWorktree(p); if (err) setError(err) }
+  const menuPick = (fn: () => void) => () => { setMenu(null); fn() }
 
   const tab = useIdeWorkspace((s) => s.sidebarTab)
   const setTab = useIdeWorkspace((s) => s.setSidebarTab)
@@ -72,9 +87,10 @@ export default function Sidebar() {
           {g.group && <div className="ide-group-name" data-gradient={g.group.gradient}>{g.group.name}</div>}
           {g.projects.map(({ project, sessions, worktrees }) => (
             <div key={project.id} className="ide-project">
-              <div className="ide-project-row">
+              <div className="ide-project-row" onContextMenu={(e) => openMenu(e, project)}>
                 <span className="ide-project-dot" style={{ background: project.color }} />
                 <span className="ide-project-name" title={project.path}>{project.name}</span>
+                <button type="button" className="ide-icon-btn" onClick={(e) => openMenu(e, project)} title="Project actions" aria-label={`Actions for ${project.name}`}>⋯</button>
                 <button type="button" className="ide-icon-btn" onClick={() => setNewFor(project)} title="New session" aria-label={`New session in ${project.name}`}>+</button>
               </div>
               {sessions.map(({ session, ring }) => (
@@ -82,9 +98,10 @@ export default function Sidebar() {
               ))}
               {worktrees.map((w) => (
                 <div key={w.project.id} className="ide-worktree">
-                  <div className="ide-project-row ide-worktree-row">
+                  <div className="ide-project-row ide-worktree-row" onContextMenu={(e) => openMenu(e, w.project)}>
                     <span className="ide-worktree-mark" aria-hidden>⎇</span>
                     <span className="ide-project-name" title={w.project.path}>{w.project.worktreeBranch ?? w.project.name}</span>
+                    <button type="button" className="ide-icon-btn" onClick={(e) => openMenu(e, w.project)} title="Worktree actions" aria-label={`Actions for ${w.project.name}`}>⋯</button>
                     <button type="button" className="ide-icon-btn" onClick={() => setNewFor(w.project)} title="New session in this worktree" aria-label={`New session in ${w.project.name}`}>+</button>
                   </div>
                   {w.sessions.map(({ session, ring }) => (
@@ -96,6 +113,24 @@ export default function Sidebar() {
           ))}
         </section>
       ))}
+      {menu && (
+        <div className="ide-dialog-backdrop ide-menu-backdrop" onMouseDown={() => setMenu(null)}>
+          <div className="ide-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" role="menuitem" onClick={menuPick(() => setNewFor(menu.project))}>New session…</button>
+            <button type="button" role="menuitem" onClick={menuPick(() => void newTerminal(menu.project))}>New terminal</button>
+            <hr />
+            {menu.project.parentProjectId
+              ? <button type="button" role="menuitem" data-danger="" onClick={menuPick(() => void removeWorktree(menu.project))}>Delete worktree…</button>
+              : <>
+                  <button type="button" role="menuitem" onClick={menuPick(() => setWorktreeFor(menu.project))}>New Worktree…</button>
+                  <button type="button" role="menuitem" onClick={menuPick(() => setScriptsFor(menu.project))}>Setup and cleanup…</button>
+                  <button type="button" role="menuitem" onClick={menuPick(() => void ideRequest('ide_worktrees_sync', { projectId: menu.project.id }).catch((e) => setError((e as Error).message)))}>Sync worktrees</button>
+                </>}
+          </div>
+        </div>
+      )}
+      {worktreeFor && <CreateWorktreeDialog project={worktreeFor} onClose={() => setWorktreeFor(null)} onCreated={worktreeMade} />}
+      {scriptsFor && <ProjectScriptsDialog project={scriptsFor} onClose={() => setScriptsFor(null)} />}
       {newFor && <NewSessionDialog project={newFor} onClose={() => setNewFor(null)} onCreated={(s) => { setNewFor(null); setActive(s.id) }} />}
     </div>
   )
@@ -129,7 +164,7 @@ function NewSessionDialog({ project, onClose, onCreated }: { project: IdeProject
     setBusy(true); setError(null)
     try {
       let projectId = project.id
-      if (useWorktree) projectId = (await ideRequest<IdeProject>('ide_worktree_create', { projectId: project.id, name: wtName.trim() })).id
+      if (useWorktree) projectId = (await createWorktree(project.id, { branch: wtName.trim(), newBranch: true })).project.id
       const s = await ideRequest<IdeSession>('ide_sessions_create', { projectId, adapterId: agent, view: agent === 'plain' ? 'terminal' : view, name })
       onCreated(s)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }

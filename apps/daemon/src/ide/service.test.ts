@@ -46,9 +46,9 @@ describe('IdeService', { timeout: 30_000 }, () => {
     const { svc } = setup(new Set([repo]));
     const parent = svc.addProject(repo);
     const sent: any[] = [];
-    handleIdeMessage(svc, new IdeStreams(() => {}), {}, { type: 'ide_worktree_create', requestId: 'r1', projectId: parent.id, name: 'feature-x' }, (m) => sent.push(m));
+    handleIdeMessage(svc, new IdeStreams(() => {}), {}, { type: 'ide_worktrees_create', requestId: 'r1', projectId: parent.id, branch: 'feature-x', newBranch: true }, (m) => sent.push(m));
     await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 20_000 });
-    expect(sent[0]).toMatchObject({ ok: true, data: { name: 'feature-x', parentProjectId: parent.id, worktreeBranch: 'feature-x', path: join(repo, '.worktree', 'feature-x') } });
+    expect(sent[0]).toMatchObject({ ok: true, data: { project: { name: 'feature-x', parentProjectId: parent.id, worktreeBranch: 'feature-x', path: join(repo, '.worktree', 'feature-x') } } });
     rmSync(repo, { recursive: true, force: true });
   });
 

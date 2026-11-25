@@ -310,8 +310,8 @@ outbox. IDE tool approvals ride the shared channel with ids `ide-…` (`who` = s
 order is `aw-` → `ide-` → `yuri-` → brain. Questions, plans and forms stay in the IDE (`ide_approval` only). No timeout. Editor (`ide/editor-contract.ts`, all answered by `ide_result`; a file op's `{ok:false, error}` is DATA, the request
 itself fails only for an unknown project or bad request): `ide_fs_{read_dir,list_files,read_file,write_file,rename,create_file,
 create_dir,copy,import,trash_target,trashed,search}`, `ide_symbols_list`, `ide_git_{status,stage,unstage,discard,file_versions}`,
-`ide_lsp_{ensure,request,notify}` (request/notify limited to `LSP_REQUESTS`/`LSP_NOTIFICATIONS`), and `ide_worktree_create
-{projectId, name}` → a child `IdeProject`. Daemon BROADCAST: `ide_lsp_status {status}`, `ide_lsp_diagnostics {projectId,
+`ide_lsp_{ensure,request,notify}` (request/notify limited to `LSP_REQUESTS`/`LSP_NOTIFICATIONS`); worktrees are
+created by Phase 3's `ide_worktrees_create` (below). Daemon BROADCAST: `ide_lsp_status {status}`, `ide_lsp_diagnostics {projectId,
 languageId, uri, diagnostics}`. Trash: the daemon resolves the path (`ide_fs_trash_target`), main moves it (`ide-trash`,
 refuses `/`, home and anything shallower than 3 segments), then `ide_fs_trashed` drops the file-list cache. Phase 3 (`ide/git-contract.ts`, all answered by `ide_result`; git/gh `{ok:false}` outcomes are DATA):
 `ide_git_{stage_all,commit,generate_message,push,pull,fetch,branches,checkout,graph,commit_files,stash_list,stash_push,stash_apply,

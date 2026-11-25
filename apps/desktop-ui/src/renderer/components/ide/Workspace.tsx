@@ -11,6 +11,7 @@ import SessionPane from './SessionPane'
 import EditorPanel, { disposeFileModel } from './EditorPanel'
 import DiffPanel from './DiffPanel'
 import PanelTab from './PanelTab'
+import { TerminalTabPanel } from './TerminalPanel'
 
 const LAYOUT_KEY = 'yuri_ide_layout'
 
@@ -20,6 +21,7 @@ const components = {
     <EditorPanel key={params.nonce ?? 0} projectId={params.projectId} path={params.path} line={params.line} column={params.column} />,
   diff: ({ params }: IDockviewPanelProps<{ projectId: string; path: string; staged: boolean; commit?: string; oldPath?: string }>) =>
     <DiffPanel projectId={params.projectId} path={params.path} staged={params.staged} commit={params.commit} oldPath={params.oldPath} />,
+  terminal: ({ params }: IDockviewPanelProps<{ terminalId: string }>) => <TerminalTabPanel terminalId={params.terminalId} />,
 } as Record<string, React.FunctionComponent<IDockviewPanelProps>>
 
 /** The project a file path belongs to (the deepest registered folder containing it). */
@@ -81,16 +83,18 @@ export default function Workspace() {
   // Picking a session in the sidebar opens (or focuses) its tab.
   useEffect(() => { if (activeSessionId) useIdeWorkspace.getState().open({ kind: 'session', sessionId: activeSessionId }) }, [activeSessionId])
 
-  // A session that was removed or archived loses its tab.
+  // A session that was removed or archived, or a terminal that was closed, loses its tab.
+  const terminals = useIdeStore((s) => s.state?.terminals)
   useEffect(() => {
     const dv = api.current
-    if (!dv || !sessions) return
+    if (!dv || !sessions || !terminals) return
     const live = new Set(sessions.filter((s) => !s.archivedAt).map((s) => s.id))
+    const terms = new Set(terminals.map((t) => t.id))
     for (const p of [...dv.panels]) {
       const ref = parsePanelId(p.id)
-      if (ref?.kind === 'session' && !live.has(ref.sessionId)) p.api.close()
+      if ((ref?.kind === 'session' && !live.has(ref.sessionId)) || (ref?.kind === 'terminal' && !terms.has(ref.terminalId))) p.api.close()
     }
-  }, [sessions])
+  }, [sessions, terminals])
 
   return (
     <DockviewReact
