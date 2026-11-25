@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { HostEvent } from './protocol';
+import { PtyManager, REPLAY_MAX, type PtyLike, type PtySpawn } from './pty-manager';
+
+function fakePty() {
+  let onData: (d: string) => void = () => {};
+  let onExit: (e: { exitCode: number }) => void = () => {};
+  const pty: PtyLike & { emit(d: string): void; exit(code: number): void; written: string[]; signals: string[] } = {
+    pid: 4242, written: [], signals: [],
+    onData: (cb) => { onData = cb; },
+    onExit: (cb) => { onExit = cb; },
+    write: (d) => { pty.written.push(d); },
+    resize: () => {},
+    kill: (sig) => { pty.signals.push(sig ?? 'SIGHUP'); },
+    emit: (d) => onData(d),
+    exit: (code) => onExit({ exitCode: code }),
+  };
+  return pty;
+}
+
+function setup() {
+  const pty = fakePty();
+  const events: HostEvent[] = [];
+  const groupSignals: string[] = [];
+  const spawn: PtySpawn = vi.fn(() => pty);
+  const mgr = new PtyManager({ spawn, emit: (e) => events.push(e), killGroup: (_pid, sig) => { groupSignals.push(sig); return true; } });
+  mgr.start('s1', { file: '/bin/zsh', args: [], cwd: '/tmp', env: {}, cols: 80, rows: 24 });
+  return { pty, events, mgr, groupSignals };
+}
+
+describe('PtyManager', () => {
+  it('start then data is emitted as pty_data and kept for replay', () => {
+    const { pty, events, mgr } = setup();
+    pty.emit('hello');
+    expect(events).toContainEqual({ event: 'pty_data', sessionId: 's1', data: 'hello' });
+    expect(mgr.replay('s1')).toBe('hello');
+  });
+
+  it('replay buffer is capped at 1 MiB keeping the newest bytes', () => {
+    const { pty, mgr } = setup();
+    pty.emit('a'.repeat(REPLAY_MAX));
+    pty.emit('tail');
+    const r = mgr.replay('s1');
+    expect(r.length).toBe(REPLAY_MAX);
+    expect(r.endsWith('tail')).toBe(true);
+  });
+
+  it('stop sends SIGTERM then SIGKILL after 2 s if still alive', () => {
+    vi.useFakeTimers();
+    try {
+      const { mgr, groupSignals } = setup();
+      mgr.stop('s1');
+      expect(groupSignals).toEqual(['SIGTERM']);
+      vi.advanceTimersByTime(2_000);
+      expect(groupSignals).toEqual(['SIGTERM', 'SIGKILL']);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('exit emits pty_exit and removes the session from live()', () => {
+    const { pty, events, mgr } = setup();
+    expect(mgr.live()).toEqual(['s1']);
+    pty.exit(0);
+    expect(events).toContainEqual({ event: 'pty_exit', sessionId: 's1', code: 0 });
+    expect(mgr.live()).toEqual([]);
+  });
+
+  it('submitPrompt erases a half-typed draft, sends the prompt with Enter, then restores the draft', async () => {
+    vi.useFakeTimers();
+    try {
+      const { pty, mgr } = setup();
+      mgr.input('s1', 'ab');
+      pty.written.length = 0;
+      const done = mgr.submitPrompt('s1', 'run tests');
+      await vi.runAllTimersAsync();
+      await done;
+      expect(pty.written).toEqual(['\x7f\x7f', 'run tests', '\r', 'ab']);
+    } finally { vi.useRealTimers(); }
+  });
+});

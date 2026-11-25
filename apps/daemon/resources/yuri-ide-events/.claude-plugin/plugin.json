@@ -1,0 +1,6 @@
+{
+  "name": "yuri-ide-events",
+  "version": "0.1.0",
+  "description": "Streams Claude Code lifecycle events from Yuri IDE sessions to Yuri. Loaded per session with --plugin-dir; inert outside Yuri IDE.",
+  "author": { "name": "Yuri" }
+}

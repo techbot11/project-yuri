@@ -47,7 +47,7 @@ const stageDir = join(outDir, 'node_modules')
  * `--external:` flags). Everything these depend on is discovered from their
  * manifests — hand-listing transitive deps turned into whack-a-mole.
  */
-const ROOTS = ['better-sqlite3', 'onnxruntime-node', 'node-pty']
+const ROOTS = ['better-sqlite3', 'onnxruntime-node', 'node-pty', '@anthropic-ai/claude-agent-sdk']
 
 /** Needs an Electron-ABI rebuild (node-gyp, not N-API). */
 const NATIVE = new Set(['better-sqlite3'])

@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/index.cjs --external:better-sqlite3 --external:onnxruntime-node --external:node-pty --define:__YURI_E2E_BUILD__=false --minify-syntax && esbuild src/ide/host/main.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/yuri-ide-host.cjs --external:node-pty --external:better-sqlite3 && node scripts/build-temps.mjs",
-    "build:e2e": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist-e2e/index.cjs --external:better-sqlite3 --external:onnxruntime-node --external:node-pty --define:__YURI_E2E_BUILD__=true && esbuild src/ide/host/main.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist-e2e/yuri-ide-host.cjs --external:node-pty --external:better-sqlite3",
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/index.cjs --external:better-sqlite3 --external:onnxruntime-node --external:node-pty --define:__YURI_E2E_BUILD__=false --minify-syntax && esbuild src/ide/host/main.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/yuri-ide-host.cjs --external:node-pty --external:better-sqlite3 --external:@anthropic-ai/claude-agent-sdk && node scripts/build-temps.mjs",
+    "build:e2e": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist-e2e/index.cjs --external:better-sqlite3 --external:onnxruntime-node --external:node-pty --define:__YURI_E2E_BUILD__=true && esbuild src/ide/host/main.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist-e2e/yuri-ide-host.cjs --external:node-pty --external:better-sqlite3 --external:@anthropic-ai/claude-agent-sdk",
     "start": "node dist/index.cjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
