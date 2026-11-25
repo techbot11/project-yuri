@@ -450,6 +450,27 @@ export function migrate(db: DB): void {
   // A policy rule may apply to one specialist only (null = every specialist).
   addColumnIfMissing(db, 'specialist_policy', 'specialist_id', 'TEXT');
   addColumnIfMissing(db, 'projects', 'bootstrap_attempted_at', 'INTEGER');
+
+  // Yuri IDE: the user's projects, groups and agent sessions (ide-store.ts). Separate from `projects`
+  // above, which is Yuri's own per-project memory.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ide_groups (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, gradient TEXT NOT NULL, ord INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ide_projects (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, color TEXT NOT NULL,
+      group_id TEXT, badge TEXT, parent_project_id TEXT, worktree_branch TEXT, package_manager TEXT,
+      worktree_setup TEXT, worktree_cleanup TEXT, ord INTEGER NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ide_sessions (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, cwd TEXT NOT NULL,
+      adapter_id TEXT NOT NULL, view TEXT NOT NULL, resume_id TEXT, extra_args TEXT,
+      pinned INTEGER NOT NULL DEFAULT 0, name_set_by_user INTEGER NOT NULL DEFAULT 0, ord INTEGER NOT NULL,
+      created_at INTEGER NOT NULL, last_active_at INTEGER, archived_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS ide_sessions_project ON ide_sessions(project_id);
+    CREATE TABLE IF NOT EXISTS ide_settings ( key TEXT PRIMARY KEY, value TEXT NOT NULL );
+  `);
   addColumnIfMissing(db, 'vault_notes', 'file_mtime', 'REAL');
   addColumnIfMissing(db, 'vault_notes', 'file_size', 'INTEGER');
   // The day backfill needs the user's time zone, so it is a daemon-side migration, not here.

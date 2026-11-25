@@ -73,6 +73,7 @@ export { PeriodStore } from './period-store';
 export type { PeriodSummary } from './period-store';
 
 export { HarnessStore } from './harness-store';
+export { IdeStore } from './ide-store';
 export type {
   HarnessOutcome,
   HarnessRunStatus,
