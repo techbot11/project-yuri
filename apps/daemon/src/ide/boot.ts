@@ -15,6 +15,7 @@ import { claudeAdapter } from './agents/claude-launcher';
 import { IdeAdapterRegistry, plainAdapter } from './agents/core';
 import { OpencodeIdeAdapter, opencodeAdapter } from './agents/opencode';
 import { HostClient } from './host-client';
+import { IdeEditor } from './editor';
 import { ensureHost } from './host-runtime';
 import { idePaths } from './paths';
 import { IdeService } from './service';
@@ -78,10 +79,15 @@ export async function startIde(d: {
       pluginDir, claudePath: () => findExecutable('claude') ?? 'claude', eventsPath: paths.eventsFile,
       onOpencodeOwned: d.onOpencodeOwned,
     });
+    const editor = new IdeEditor({
+      root: (id) => service?.state().projects.find((p) => p.id === id)?.path ?? null,
+      broadcast: d.broadcast, lspDir: paths.lspDir,
+    });
+    service.editor = editor;
     opencode.start();
     await service.onHostReconnect();   // a reused host may already hold sessions and pending approvals
     const svc = service;
-    return { ok: true, service: svc, stop: () => { svc.dispose(); opencode.stop(); host.close(); } };
+    return { ok: true, service: svc, stop: () => { editor.dispose(); svc.dispose(); opencode.stop(); host.close(); } };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

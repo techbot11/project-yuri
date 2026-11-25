@@ -15,6 +15,8 @@ import { ideChildEnv } from './env';
 import type { HostClient } from './host-client';
 import type { HostEvent } from './host/protocol';
 import { newApprovalId } from './host/chat-manager';
+import type { IdeEditor } from './editor';
+import { addWorktree } from './git/worktree';
 
 export class IdeError extends Error {
   constructor(readonly code: 'folder_missing' | 'adapter_unavailable' | 'not_found' | 'bad_request', message: string) { super(message); this.name = 'IdeError'; }
@@ -29,6 +31,8 @@ export class IdeService {
   private readonly status = new Map<string, IdeSessionStatus>();
   private stateTimer: NodeJS.Timeout | null = null;
   streams: IdeStreamsLike = { push: () => {} };
+  /** The editor backend (files, search, git, language servers); set by boot. */
+  editor: IdeEditor | null = null;
 
   constructor(private readonly d: {
     store: IdeStore;
@@ -73,11 +77,27 @@ export class IdeService {
   updateProject(id: string, patch: Parameters<IdeStore['updateProject']>[1]): void { this.d.store.updateProject(id, patch); this.changed(); }
   async removeProject(id: string): Promise<void> {
     for (const s of this.state().sessions.filter((x) => x.projectId === id)) await this.stopSession(s.id).catch(() => {});
+    const p = this.state().projects.find((x) => x.id === id);
+    if (p) this.editor?.forgetProject(id, p.path);
     this.d.store.removeProject(id);
     this.syncOpencodeOwned();
     this.changed();
   }
   store(): IdeStore { return this.d.store; }
+
+  /** A linked worktree of `projectId` on a new branch `name`, registered as its own (child) project. */
+  async createWorktreeProject(projectId: string, name: string): Promise<IdeProject> {
+    const parent = this.state().projects.find((x) => x.id === projectId);
+    if (!parent) throw new IdeError('not_found', 'Project not found');
+    const r = await addWorktree(parent.path, name.trim());
+    if (!r.ok) throw new IdeError('bad_request', r.error);
+    const project = this.d.store.addProject({
+      name: r.branch, path: r.path, color: parent.color, groupId: parent.groupId, badge: null, parentProjectId: parent.id,
+      worktreeBranch: r.branch, packageManager: parent.packageManager, worktreeSetup: null, worktreeCleanup: null,
+    });
+    this.changed();
+    return project;
+  }
 
   // ── sessions ──
   session(id: string): IdeSession | undefined { return this.state().sessions.find((s) => s.id === id); }

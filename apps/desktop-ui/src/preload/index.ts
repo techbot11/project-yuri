@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AutomationTargets, MacPermissionKind, MacPermissionStatuses } from '../main/mac-permissions-logic'
 
 contextBridge.exposeInMainWorld('yuri', {
@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld('yuri', {
     pickFolder: (): Promise<string | null> => ipcRenderer.invoke('ide-pick-folder'),
     pickFile: (): Promise<string | null> => ipcRenderer.invoke('ide-pick-file'),
     reveal: (p: string): Promise<void> => ipcRenderer.invoke('ide-reveal', p),
+    pickFiles: (): Promise<string[]> => ipcRenderer.invoke('ide-pick-files'),
+    trash: (p: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('ide-trash', p),
+    /** The disk path of a file dropped from Finder (File.path is gone in recent Electron). */
+    pathForFile: (f: File): string => { try { return webUtils.getPathForFile(f) } catch { return '' } },
   },
   openFullDashboard: () => {
     ipcRenderer.send('open-full-dashboard')

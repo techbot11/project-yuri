@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IdeStore, openDb, type DB } from '@yuri/memory-engine';
@@ -37,6 +38,20 @@ function setup(existing = new Set<string>(['/code/yuri'])) {
 }
 
 describe('IdeService', () => {
+  it('worktree_create registers a child project', async () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'yide-svcwt-')));
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: repo });
+    git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'T'); git('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(repo, 'a.txt'), 'x'); git('add', '.'); git('commit', '-qm', 'i');
+    const { svc } = setup(new Set([repo]));
+    const parent = svc.addProject(repo);
+    const sent: any[] = [];
+    handleIdeMessage(svc, new IdeStreams(() => {}), {}, { type: 'ide_worktree_create', requestId: 'r1', projectId: parent.id, name: 'feature-x' }, (m) => sent.push(m));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ ok: true, data: { name: 'feature-x', parentProjectId: parent.id, worktreeBranch: 'feature-x', path: join(repo, '.worktree', 'feature-x') } });
+    rmSync(repo, { recursive: true, force: true });
+  });
+
   it('start session in a missing folder fails with folder_missing and creates nothing', async () => {
     const existing = new Set(['/code/gone']);
     const { svc } = setup(existing);
