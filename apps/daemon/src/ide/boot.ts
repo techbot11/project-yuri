@@ -68,8 +68,10 @@ export async function startIde(d: {
     await host.connect();
 
     const opencode = new OpencodeIdeAdapter({ connect: userServiceConnector(), emit: (e) => service?.onOpencodeEvent(e) });
+    // The agent control proxy ships in the hook plugin; sessions reach the host's control socket through it.
+    const controlProxy = { nodePath: process.execPath, scriptPath: path.join(pluginDir, 'scripts', 'control.cjs'), packaged };
     const adapters = new IdeAdapterRegistry();
-    adapters.register(claudeAdapter({ pluginDir, eventsPath: paths.eventsFile, nodePath: process.execPath, packaged }));
+    adapters.register(claudeAdapter({ pluginDir, eventsPath: paths.eventsFile, nodePath: process.execPath, packaged, control: { ...controlProxy, sock: paths.controlSock } }));
     adapters.register(opencodeAdapter());
     adapters.register(plainAdapter);
 
@@ -78,6 +80,7 @@ export async function startIde(d: {
       exists: (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } },
       pluginDir, claudePath: () => findExecutable('claude') ?? 'claude', eventsPath: paths.eventsFile,
       onOpencodeOwned: d.onOpencodeOwned,
+      control: { proxy: controlProxy, sock: paths.controlSock, promptsDir: path.join(paths.tasksDir, 'prompts') },
     });
     const editor = new IdeEditor({
       root: (id) => service?.state().projects.find((p) => p.id === id)?.path ?? null,

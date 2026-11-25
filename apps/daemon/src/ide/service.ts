@@ -9,7 +9,8 @@ import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
 import type { IdeStore } from '@yuri/memory-engine';
 import type { ApprovalAnswer } from './agents/claude-chat';
-import { resolveUnixShell, type IdeAdapterRegistry } from './agents/core';
+import { resolveUnixShell, type IdeAdapterRegistry, type RoleArgs } from './agents/core';
+import { AUTO_ALLOWED_CONTROL_TOOLS, controlMcpServerForSdk, mintControlToken, writeRolePrompt, type ControlProxy } from './control/inject';
 import type { IdeDaemonEvent, OpencodeIdeAdapter } from './agents/opencode';
 import { IdeApprovals, type IdeReply } from './approvals';
 import { ideChildEnv } from './env';
@@ -49,6 +50,8 @@ export class IdeService {
     eventsPath: string;
     /** The opencode session ids the IDE owns, for the notch's watcher to skip. */
     onOpencodeOwned?(ids: ReadonlySet<string>): void;
+    /** The agent control proxy for Claude sessions and where team members' role prompts are written. */
+    control?: { proxy: ControlProxy; sock: string; promptsDir: string };
   }) {
     this.approvals = new IdeApprovals({
       broadcast: (m) => d.broadcast(m),
@@ -194,16 +197,24 @@ export class IdeService {
   /** Starts the session's live side for its current view (a PTY or a chat connection). */
   async open(s: IdeSession): Promise<void> {
     if (!this.d.exists(s.cwd)) throw new IdeError('folder_missing', 'That folder no longer exists');
+    // Claude sessions get a fresh control bearer per start; only its hash goes to the host.
+    const token = s.adapterId === 'claude' && this.d.control ? mintControlToken() : null;
+    if (token) await this.d.host.request('control.grant', { sessionId: s.id, tokenHash: token.hash });
     if (s.view === 'terminal') {
       const adapter = this.d.adapters.get(s.adapterId);
       if (!adapter) throw new IdeError('adapter_unavailable', `${s.adapterId} is not available`);
-      const spec = adapter.buildLaunchSpec({ sessionId: s.id, resumeId: s.resumeId, extraArgs: s.extraArgs });
+      const role = s.adapterId === 'claude' ? this.roleArgs(s.id) : undefined;
+      const spec = adapter.buildLaunchSpec({ sessionId: s.id, resumeId: s.resumeId, extraArgs: s.extraArgs, ...(role ? { role } : {}), ...(token ? { controlToken: token.token } : {}) });
       await this.d.host.request('pty.start', { sessionId: s.id, file: spec.file, args: spec.args, cwd: s.cwd, env: ideChildEnv(process.env, spec.env) });
     } else if (s.adapterId === 'claude') {
       const defaults = this.d.store.settings().chatDefaults.claude ?? {};
       await this.d.host.request('chat.open', {
         sessionId: s.id, cwd: s.cwd, resumeId: s.resumeId, permissionMode: defaults.permissionMode ?? 'ask',
         model: defaults.model ?? null, effort: defaults.effort ?? null, pluginDir: this.d.pluginDir, claudePath: this.d.claudePath(),
+        ...(token && this.d.control ? {
+          mcpServers: controlMcpServerForSdk(this.d.control.proxy, { sessionId: s.id, sock: this.d.control.sock, token: token.token }),
+          allowedTools: AUTO_ALLOWED_CONTROL_TOOLS,
+        } : {}),
         env: ideChildEnv(process.env, { YURI_IDE_SESSION_ID: s.id, YURI_IDE_EVENTS_PATH: this.d.eventsPath, YURI_IDE_NODE: process.execPath }),
       });
     }
@@ -389,7 +400,21 @@ export class IdeService {
     this.d.broadcast({ type: 'ide_status', sessionId: id, status: st });
   }
 
+  /** A team member's launch flags (its role prompt goes to a 0600 file); undefined for everyone else. */
+  private roleArgs(sessionId: string): RoleArgs | undefined {
+    const m = this.d.store.memberForSession(sessionId);
+    if (!m || m.state === 'dismissed' || !this.d.control) return undefined;
+    return {
+      promptFile: writeRolePrompt(this.d.control.promptsDir, sessionId, m.launch.systemPrompt),
+      permissionMode: m.launch.permissionMode,
+      ...(m.launch.disallowedTools?.length ? { disallowedTools: m.launch.disallowedTools } : {}),
+      ...(m.launch.readDirs?.length ? { readDirs: m.launch.readDirs } : {}),
+      ...(m.launch.displayName ? { displayName: m.launch.displayName } : {}),
+    };
+  }
+
   private async stopLive(s: IdeSession): Promise<void> {
+    if (this.d.control) await this.d.host.request('control.revoke', { sessionId: s.id }).catch(() => {});
     if (s.view === 'terminal') await this.d.host.request('pty.stop', { sessionId: s.id }).catch(() => {});
     else if (s.adapterId === 'claude') await this.d.host.request('chat.close', { sessionId: s.id }).catch(() => {});
     this.approvals.dropSession(s.id);

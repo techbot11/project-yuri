@@ -12,11 +12,14 @@ export interface IdeAdapterFeatures {
   models: boolean; permissionModes: boolean; teamRoles: boolean;
 }
 export interface LaunchSpec { file: string; args: string[]; env: Record<string, string> }
+/** A team member's launch: its role prompt file plus the permission limits its role sets. */
+export interface RoleArgs { promptFile: string; permissionMode: 'auto'; disallowedTools?: string[]; readDirs?: string[]; displayName?: string }
+export interface LaunchInput { sessionId: string; resumeId?: string | null; extraArgs?: string | null; role?: RoleArgs; controlToken?: string }
 export interface IdeAdapter {
   id: IdeAdapterId;
   displayName: string;
   features: IdeAdapterFeatures;
-  buildLaunchSpec(o: { sessionId: string; resumeId?: string | null; extraArgs?: string | null }): LaunchSpec;
+  buildLaunchSpec(o: LaunchInput): LaunchSpec;
 }
 
 /** $SHELL, else the first of zsh/bash/sh that exists. */

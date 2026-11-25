@@ -47,6 +47,9 @@ export interface ClaudeChatOptions extends ChatHooks {
   env: NodeJS.ProcessEnv;
   pluginDir: string;
   claudePath: string;
+  /** The `yuri-ide` control server for this session, and the tools it may use without asking. */
+  mcpServers?: Record<string, unknown>;
+  allowedTools?: string[];
   query: QueryFn;
   now?: () => number;
 }
@@ -155,6 +158,8 @@ export function startClaudeChat(o: ClaudeChatOptions): ChatConnection {
       canUseTool,
       onElicitation,
       plugins: [{ type: 'local', path: o.pluginDir }],
+      ...(o.mcpServers ? { mcpServers: o.mcpServers } : {}),
+      ...(o.allowedTools?.length ? { allowedTools: o.allowedTools } : {}),
       ...(o.resumeId ? { resume: o.resumeId } : {}),
       env: o.env,
     },

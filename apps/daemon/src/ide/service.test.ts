@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IdeStore, openDb, type DB } from '@yuri/memory-engine';
@@ -15,7 +16,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ide-svc-')); db = openDb(jo
 const services: IdeService[] = [];
 afterEach(() => { for (const s of services.splice(0)) s.dispose(); db.close(); rmSync(dir, { recursive: true, force: true }); });
 
-function setup(existing = new Set<string>(['/code/yuri'])) {
+function setup(existing = new Set<string>(['/code/yuri']), control?: { proxy: { nodePath: string; scriptPath: string; packaged: boolean }; sock: string; promptsDir: string }) {
   const sent: any[] = [];
   const requests: Array<{ op: string; args: any }> = [];
   const host: any = {
@@ -27,11 +28,12 @@ function setup(existing = new Set<string>(['/code/yuri'])) {
   };
   const opencode: any = { owns: vi.fn(), available: vi.fn(async () => true) };
   const adapters = new IdeAdapterRegistry();
-  adapters.register(claudeAdapter({ pluginDir: '/p', eventsPath: '/e', nodePath: '/n', packaged: false }));
+  adapters.register(claudeAdapter({ pluginDir: '/p', eventsPath: '/e', nodePath: '/n', packaged: false, ...(control ? { control: { ...control.proxy, sock: control.sock } } : {}) }));
   adapters.register(plainAdapter);
   const svc = new IdeService({
     store: new IdeStore(db), host, opencode, adapters, broadcast: (m) => sent.push(m),
     exists: (p) => existing.has(p), pluginDir: '/p', claudePath: () => '/usr/local/bin/claude', eventsPath: '/e',
+    ...(control ? { control } : {}),
   });
   services.push(svc);
   return { svc, sent, requests, host };
@@ -77,6 +79,43 @@ describe('IdeService', { timeout: 30_000 }, () => {
     const p = svc.addProject('/code/yuri');
     await svc.startSession({ projectId: p.id, adapterId: 'claude', view: 'chat' });
     expect(requests.find((r) => r.op === 'chat.open')!.args).toMatchObject({ pluginDir: '/p', claudePath: '/usr/local/bin/claude', permissionMode: 'ask' });
+  });
+
+  it('opening a session grants a fresh token and stopping revokes it', async () => {
+    const control = { proxy: { nodePath: '/n', scriptPath: '/c.cjs', packaged: false }, sock: '/s.sock', promptsDir: join(dir, 'prompts') };
+    const { svc, requests } = setup(new Set(['/code/yuri']), control);
+    const p = svc.addProject('/code/yuri');
+    const s = await svc.startSession({ projectId: p.id, adapterId: 'claude', view: 'chat' });
+    const grant = requests.find((r) => r.op === 'control.grant')!;
+    expect(grant.args.sessionId).toBe(s.id);
+    expect(grant.args.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    const open = requests.find((r) => r.op === 'chat.open')!.args;
+    const token = open.mcpServers['yuri-ide'].env.YURI_IDE_CONTROL_TOKEN;
+    expect(createHash('sha256').update(token).digest('hex')).toBe(grant.args.tokenHash);
+    expect(open.allowedTools).toContain('mcp__yuri-ide__spawn_session');
+    await svc.setView(s.id, 'terminal');
+    expect(requests.some((r) => r.op === 'control.revoke' && r.args.sessionId === s.id)).toBe(true);
+    const grants = requests.filter((r) => r.op === 'control.grant');
+    expect(grants).toHaveLength(2);
+    expect(grants[1]!.args.tokenHash).not.toBe(grants[0]!.args.tokenHash);
+    const pty = requests.find((r) => r.op === 'pty.start')!.args;
+    expect(pty.args.join(' ')).not.toContain(token);
+    expect(pty.args).toContain('--mcp-config');
+  });
+
+  it('a team member launches with its role prompt file', async () => {
+    const control = { proxy: { nodePath: '/n', scriptPath: '/c.cjs', packaged: false }, sock: '/s.sock', promptsDir: join(dir, 'prompts') };
+    const { svc, requests } = setup(new Set(['/code/yuri']), control);
+    const p = svc.addProject('/code/yuri');
+    const s = svc.store().addSession({ projectId: p.id, name: 'api', cwd: '/code/yuri', adapterId: 'claude', view: 'terminal', resumeId: null, extraArgs: null, createdBy: 'agent' });
+    const t = svc.store().addTask({ projectId: p.id, title: 'T', brief: 'b', status: 'running', approvalMode: 'gated', roleIds: [] });
+    svc.store().addTaskMember({ taskId: t.id, sessionId: s.id, projectId: p.id, roleId: 'builtin-reviewer', role: 'reviewer', title: 'api', charter: 'c',
+      reportsTo: null, writes: false, skillsRequired: [], launch: { systemPrompt: 'You review.', permissionMode: 'auto', disallowedTools: ['Edit'] }, state: 'starting' });
+    await svc.open(svc.session(s.id)!);
+    const args: string[] = requests.find((r) => r.op === 'pty.start')!.args.args;
+    const file = args[args.indexOf('--append-system-prompt-file') + 1]!;
+    expect(readFileSync(file, 'utf8')).toBe('You review.');
+    expect(args[args.indexOf('--disallowedTools') + 1]).toBe('Edit');
   });
 
   it('host reconnect re-raises pending approvals with the same ids', async () => {

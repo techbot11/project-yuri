@@ -35,13 +35,13 @@ function fakeQuery() {
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-function setup() {
+function setup(extra: Record<string, unknown> = {}) {
   const fq = fakeQuery();
   const events: HostEvent[] = [];
   const resumeIds: string[] = [];
   const mgr = new ChatManager({ emit: (e) => events.push(e), flushMs: 5 });
   mgr.open('s1', (h) => startClaudeChat({
-    ...h, sessionId: 's1', cwd: '/tmp', permissionMode: 'ask', env: {}, pluginDir: '/p', claudePath: '/c', query: fq.query,
+    ...h, sessionId: 's1', cwd: '/tmp', permissionMode: 'ask', env: {}, pluginDir: '/p', claudePath: '/c', query: fq.query, ...extra,
   }), (id) => resumeIds.push(id));
   return { fq, events, mgr, resumeIds };
 }
@@ -144,5 +144,10 @@ describe('Claude chat in the host', () => {
     const { fq } = setup();
     expect(fq.options).toMatchObject({ settingSources: ['user', 'project', 'local'], plugins: [{ type: 'local', path: '/p' }], permissionMode: 'default' });
     expect(fq.options.allowDangerouslySkipPermissions).toBeUndefined();
+  });
+
+  it('chat options carry the control server and allowed tools', () => {
+    const { fq } = setup({ mcpServers: { 'yuri-ide': { command: '/n' } }, allowedTools: ['mcp__yuri-ide__list_sessions'] });
+    expect(fq.options).toMatchObject({ mcpServers: { 'yuri-ide': { command: '/n' } }, allowedTools: ['mcp__yuri-ide__list_sessions'] });
   });
 });

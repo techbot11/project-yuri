@@ -30,6 +30,30 @@ describe('IDE adapters', () => {
     expect(pkg.env.ELECTRON_RUN_AS_NODE).toBe('1');
   });
 
+  it('role flags are passed as separate argv entries; variadic lists are one value', () => {
+    const a = claudeAdapter({ pluginDir: '/p', eventsPath: '/e', nodePath: '/n', packaged: false, control: { nodePath: '/n', scriptPath: '/c.cjs', packaged: false, sock: '/s.sock' } });
+    const spec = a.buildLaunchSpec({ sessionId: SESSION, controlToken: 'tok', role: { promptFile: '/x/p.md', permissionMode: 'auto', disallowedTools: ['Edit', 'Write'], readDirs: ['docs/'], displayName: 'api' } });
+    const args = spec.args;
+    const at = (flag: string) => args[args.indexOf(flag) + 1];
+    expect(at('--append-system-prompt-file')).toBe('/x/p.md');
+    expect(at('--permission-mode')).toBe('auto');
+    expect(at('--disallowedTools')).toBe('Edit,Write');
+    expect(at('--name')).toBe('api');
+    expect(at('--add-dir')).toBe('docs/');
+    expect(at('--allowedTools')).toContain('mcp__yuri-ide__list_sessions');
+    expect(JSON.parse(at('--mcp-config')!).mcpServers['yuri-ide'].args).toEqual(['/c.cjs']);
+  });
+
+  it('token is in env, not argv', () => {
+    const a = claudeAdapter({ pluginDir: '/p', eventsPath: '/e', nodePath: '/n', packaged: false, control: { nodePath: '/n', scriptPath: '/c.cjs', packaged: false, sock: '/s.sock' } });
+    const spec = a.buildLaunchSpec({ sessionId: SESSION, controlToken: 'secret-token' });
+    expect(spec.args.join(' ')).not.toContain('secret-token');
+    expect(spec.env).toMatchObject({ YURI_IDE_CONTROL_TOKEN: 'secret-token', YURI_IDE_CONTROL_SOCK: '/s.sock' });
+    const none = a.buildLaunchSpec({ sessionId: SESSION });
+    expect(none.args).not.toContain('--mcp-config');
+    expect(none.env.YURI_IDE_CONTROL_TOKEN).toBeUndefined();
+  });
+
   it('plain adapter has no chat and launches the login shell', () => {
     expect(plainAdapter.features.chat).toBe(false);
     expect(plainAdapter.buildLaunchSpec({ sessionId: SESSION }).args).toEqual(['-i', '-l']);
