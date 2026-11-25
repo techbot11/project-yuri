@@ -8,12 +8,14 @@ import type { IdeProject } from '../../lib/ide-types'
 
 const NO_PROJECTS: IdeProject[] = []
 
-/** The project the editor views follow: the focused file's, else the open session's, else the last active one. */
+/** The project the editor views follow: the focused tab's (file, diff, PR, terminal), else the open session's, else the last active one. */
 export function useFocusProjectId(): string | null {
   return useIdeStore((s) => {
     const projects = s.state?.projects ?? []
     const active = useIdeWorkspace.getState().active
-    const fromTab = active && active.kind !== 'session' ? active.projectId : null
+    const fromTab = !active || active.kind === 'session' ? null
+      : active.kind === 'terminal' ? s.state?.terminals.find((t) => t.id === active.terminalId)?.projectId ?? null
+      : active.projectId
     const session = s.state?.sessions.find((x) => x.id === s.activeSessionId)
     const id = fromTab ?? session?.projectId ?? s.state?.settings.activeProjectId ?? projects[0]?.id ?? null
     return projects.some((p) => p.id === id) ? id : projects[0]?.id ?? null

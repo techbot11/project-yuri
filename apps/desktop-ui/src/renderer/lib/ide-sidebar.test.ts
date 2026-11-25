@@ -11,7 +11,7 @@ const session = (id: string, projectId: string, order: number, extra: Partial<Id
   nameSetByUser: false, order, createdAt: 1, lastActiveAt: null, archivedAt: null, ...extra,
 })
 const base = (over: Partial<IdeState> = {}): IdeState => ({
-  projects: [], groups: [], sessions: [], settings: { activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {} }, ...over,
+  projects: [], groups: [], sessions: [], terminals: [], settings: { activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {} }, ...over,
 })
 
 describe('sidebarModel', () => {

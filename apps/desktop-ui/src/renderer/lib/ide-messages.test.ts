@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useIdeStore } from '../stores/ide'
 import { IDE_UNQUEUED, applyIdeMessage, ideRequest, ideTerminalBus, setIdeSender } from './ide-messages'
 
-const state = { projects: [], groups: [], sessions: [], settings: { activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {} } }
+const state = { projects: [], groups: [], sessions: [], terminals: [], settings: { activeProjectId: null, activeSessionId: null, activeGroupId: null, defaultView: 'chat', chatDefaults: {} } }
 
 beforeEach(() => {
   useIdeStore.setState({ state: null, status: {}, chat: {}, queue: {}, approvals: [], opencodeAvailable: false, exited: {} })
