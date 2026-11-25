@@ -28,6 +28,15 @@ export default function Sidebar() {
     return () => window.removeEventListener('yuri-ide-new-session', on)
   }, [])
   const [menu, setMenu] = useState<{ x: number; y: number; project: IdeProject } | null>(null)
+  const [sessionMenu, setSessionMenu] = useState<{ x: number; y: number; session: IdeSession } | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [showArchived, setShowArchived] = useState(false)
+  const sessionAct = (type: string, payload: Record<string, unknown>) => void ideRequest(type, payload).catch((e) => setError((e as Error).message))
+  const rowProps = (session: IdeSession) => ({
+    renaming: renaming === session.id,
+    onRename: (name: string | null) => { setRenaming(null); if (name && name.trim() && name.trim() !== session.name) sessionAct('ide_sessions_rename', { id: session.id, name: name.trim() }) },
+    onMenu: (e: React.MouseEvent) => { e.preventDefault(); setSessionMenu({ x: e.clientX, y: e.clientY, session }) },
+  })
   const [worktreeFor, setWorktreeFor] = useState<IdeProject | null>(null)
   const [scriptsFor, setScriptsFor] = useState<IdeProject | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -101,7 +110,7 @@ export default function Sidebar() {
                 <button type="button" className="ide-icon-btn" onClick={() => setNewFor(project)} title="New session" aria-label={`New session in ${project.name}`}>+</button>
               </div>
               {sessions.map(({ session, ring, depth }) => (
-                <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} />
+                <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} {...rowProps(session)} />
               ))}
               <TaskRows tasks={tasks} onError={setError} />
               {worktrees.map((w) => (
@@ -113,7 +122,7 @@ export default function Sidebar() {
                     <button type="button" className="ide-icon-btn" onClick={() => setNewFor(w.project)} title="New session in this worktree" aria-label={`New session in ${w.project.name}`}>+</button>
                   </div>
                   {w.sessions.map(({ session, ring, depth }) => (
-                    <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} />
+                    <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} {...rowProps(session)} />
                   ))}
                   <TaskRows tasks={w.tasks} onError={setError} />
                 </div>
@@ -122,6 +131,34 @@ export default function Sidebar() {
           ))}
         </section>
       ))}
+      {state.sessions.some((s) => s.archivedAt) && (
+        <section className="ide-group">
+          <button type="button" className="ide-group-name ide-archived-toggle" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
+            {showArchived ? '▾' : '▸'} Archived ({state.sessions.filter((s) => s.archivedAt).length})
+          </button>
+          {showArchived && state.sessions.filter((s) => s.archivedAt).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)).map((s) => (
+            <div key={s.id} className="ide-session ide-archived-row">
+              <span className="ide-session-name" title={s.name}>{s.name}</span>
+              <button type="button" className="ide-icon-btn" title="Unarchive" aria-label={`Unarchive ${s.name}`} onClick={() => sessionAct('ide_sessions_unarchive', { id: s.id })}>↺</button>
+              <button type="button" className="ide-icon-btn" title="Delete" aria-label={`Delete ${s.name}`} onClick={() => { if (window.confirm(`Delete “${s.name}”?\n\nThe session leaves Yuri IDE. Its conversation stays in the agent's own history.`)) sessionAct('ide_sessions_remove', { id: s.id }) }}>×</button>
+            </div>
+          ))}
+        </section>
+      )}
+      {sessionMenu && (
+        <div className="ide-dialog-backdrop ide-menu-backdrop" onMouseDown={() => setSessionMenu(null)}>
+          <div className="ide-menu" role="menu" style={{ left: sessionMenu.x, top: sessionMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" role="menuitem" onClick={() => { setRenaming(sessionMenu.session.id); setSessionMenu(null) }}>Rename</button>
+            <button type="button" role="menuitem" onClick={() => { sessionAct('ide_sessions_set_pinned', { id: sessionMenu.session.id, pinned: !sessionMenu.session.pinned }); setSessionMenu(null) }}>{sessionMenu.session.pinned ? 'Unpin' : 'Pin'}</button>
+            <button type="button" role="menuitem" onClick={() => { sessionAct('ide_sessions_set_view', { id: sessionMenu.session.id, view: sessionMenu.session.view === 'chat' ? 'terminal' : 'chat' }); setSessionMenu(null) }} disabled={sessionMenu.session.adapterId === 'plain'}>
+              {sessionMenu.session.view === 'chat' ? 'Switch to terminal' : 'Switch to chat'}
+            </button>
+            <hr />
+            <button type="button" role="menuitem" onClick={() => { sessionAct('ide_sessions_archive', { id: sessionMenu.session.id }); setSessionMenu(null) }}>Archive</button>
+            <button type="button" role="menuitem" data-danger="" onClick={() => { const s = sessionMenu.session; setSessionMenu(null); if (window.confirm(`Delete “${s.name}”?\n\nIts agent stops and the session leaves Yuri IDE. The conversation stays in the agent's own history.`)) sessionAct('ide_sessions_remove', { id: s.id }) }}>Delete…</button>
+          </div>
+        </div>
+      )}
       {menu && (
         <div className="ide-dialog-backdrop ide-menu-backdrop" onMouseDown={() => setMenu(null)}>
           <div className="ide-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
@@ -146,9 +183,16 @@ export default function Sidebar() {
   )
 }
 
-function SessionRow({ session, ring, depth, active, onOpen }: { session: IdeSession; ring: Ring; depth: number; active: boolean; onOpen(): void }) {
+function SessionRow({ session, ring, depth, active, onOpen, renaming, onRename, onMenu }: {
+  session: IdeSession; ring: Ring; depth: number; active: boolean; onOpen(): void; renaming: boolean; onRename(name: string | null): void; onMenu(e: React.MouseEvent): void
+}) {
+  if (renaming) return (
+    <form className="ide-session" style={depth ? { paddingLeft: 12 + depth * 14 } : undefined} onSubmit={(e) => { e.preventDefault(); onRename(new FormData(e.currentTarget).get('name') as string) }}>
+      <input name="name" className="ide-rename" defaultValue={session.name} autoFocus aria-label="Session name" onBlur={(e) => onRename(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Escape') onRename(null) }} />
+    </form>
+  )
   return (
-    <button type="button" className="ide-session" data-active={active ? '' : undefined} onClick={onOpen} style={depth ? { paddingLeft: 12 + depth * 14 } : undefined}
+    <button type="button" className="ide-session" data-active={active ? '' : undefined} onClick={onOpen} onContextMenu={onMenu} style={depth ? { paddingLeft: 12 + depth * 14 } : undefined}
       title={`${AGENT_LABEL[session.adapterId]} · ${session.view}${session.createdBy === 'agent' ? ' · started by an agent' : ''}`}>
       <span className="ide-ring" data-ring={ring} aria-label={ring} />
       <span className="ide-session-name">{session.pinned ? '★ ' : ''}{session.name}</span>

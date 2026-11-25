@@ -203,3 +203,8 @@
 .ide-task-row-dot[data-status="awaiting-approval"] { background: var(--warn); }
 .ide-task-row-dot[data-status="done"] { background: var(--good); }
 .ide-task-row-dot[data-status="failed"] { background: var(--danger); }
+
+/* Session context menu: inline rename; the Archived list. */
+.ide-rename { flex: 1; min-width: 0; font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--acc); border-radius: 5px; padding: 2px 6px; }
+.ide-archived-toggle { border: 0; background: transparent; cursor: pointer; text-align: left; width: 100%; font: inherit; }
+.ide-archived-row { opacity: .75; }
