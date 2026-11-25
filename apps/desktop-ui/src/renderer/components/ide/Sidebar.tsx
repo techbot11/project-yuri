@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useIdeStore } from '../../stores/ide'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import FilesView from './FilesView'
@@ -6,6 +6,7 @@ import { ideRequest } from '../../lib/ide-messages'
 import { HOME_ID, ideNative, sidebarModel, type Ring, type SidebarTask } from '../../lib/ide-sidebar'
 import { gradientCss } from '../../lib/ide-gradients'
 import { EditProjectDialog, GroupDialog } from './ProjectDialogs'
+import { DRAG_TYPE, groupDrop, projectDrop, sessionDrop, type DragItem } from '../../lib/ide-reorder'
 import { TASK_STATUS_COPY, taskEnded } from '../../lib/ide-team'
 import { liveSessionsIn, worktreeName } from '../../lib/ide-git'
 import { CreateWorktreeDialog, ProjectScriptsDialog, createWorktree, deleteWorktree, type WorktreeCreated } from './WorktreeDialogs'
@@ -38,6 +39,43 @@ export default function Sidebar() {
     renaming: renaming === session.id,
     onRename: (name: string | null) => { setRenaming(null); if (name && name.trim() && name.trim() !== session.name) sessionAct('ide_sessions_rename', { id: session.id, name: name.trim() }) },
     onMenu: (e: React.MouseEvent) => { e.preventDefault(); setSessionMenu({ x: e.clientX, y: e.clientY, session }) },
+  })
+  // Drag to reorder (lib/ide-reorder.ts decides where it lands; a drop that changes nothing sends nothing).
+  const [dropAt, setDropAt] = useState<string | null>(null)
+  const dragging = useRef<DragItem | null>(null)
+  const dragSource = (item: DragItem) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => { dragging.current = item; e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(item)); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation() },
+    onDragEnd: () => { dragging.current = null; setDropAt(null) },
+  })
+  const dropTarget = (key: string, accepts: (d: DragItem) => boolean, land: (d: DragItem) => void) => ({
+    'data-drop': dropAt === key ? '' : undefined,
+    onDragOver: (e: React.DragEvent) => { const d = dragging.current; if (!d || !accepts(d)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; if (dropAt !== key) setDropAt(key) },
+    onDragLeave: () => { if (dropAt === key) setDropAt(null) },
+    onDrop: (e: React.DragEvent) => { const d = dragging.current; if (!d || !accepts(d)) return; e.preventDefault(); e.stopPropagation(); setDropAt(null); dragging.current = null; land(d) },
+  })
+  const dropProject = (groupId: string | null, beforeId: string | null) => (d: DragItem) => {
+    const st = useIdeStore.getState().state
+    const r = st && projectDrop(st, d.id, { groupId, beforeId })
+    if (!r) return
+    void (async () => {
+      if (r.groupId !== undefined) await ideRequest('ide_projects_update', { id: d.id, patch: { groupId: r.groupId } })
+      await ideRequest('ide_projects_reorder', { ids: r.ids })
+    })().catch((e) => setError((e as Error).message))
+  }
+  const dropGroup = (beforeId: string | null) => (d: DragItem) => {
+    const st = useIdeStore.getState().state
+    const ids = st && groupDrop(st, d.id, beforeId)
+    if (ids) void ideRequest('ide_groups_reorder', { ids }).catch((e) => setError((e as Error).message))
+  }
+  const dropSession = (beforeId: string) => (d: DragItem) => {
+    const st = useIdeStore.getState().state
+    const r = st && sessionDrop(st, d.id, beforeId)
+    if (r) void ideRequest('ide_sessions_reorder', r).catch((e) => setError((e as Error).message))
+  }
+  const sessionDnd = (session: IdeSession) => ({
+    ...dragSource({ kind: 'session', id: session.id }),
+    ...dropTarget(`s:${session.id}`, (d) => d.kind === 'session' && d.id !== session.id, dropSession(session.id)),
   })
   const [worktreeFor, setWorktreeFor] = useState<IdeProject | null>(null)
   const [editProject, setEditProject] = useState<IdeProject | null>(null)
@@ -105,9 +143,14 @@ export default function Sidebar() {
       {notice && <div className="ide-notice" role="status">{notice}</div>}
       {groups.length === 0 && <div className="ide-empty">Add a project folder to start a session.</div>}
       {groups.map((g) => (
-        <section key={g.home ? 'home' : g.group?.id ?? 'ungrouped'} className="ide-group" data-home={g.home ? '' : undefined}>
+        <section key={g.home ? 'home' : g.group?.id ?? 'ungrouped'} className="ide-group" data-home={g.home ? '' : undefined}
+          {...(g.home ? {} : g.group
+            ? dropTarget(`ge:${g.group.id}`, (d) => d.kind === 'project', dropProject(g.group.id, null))
+            : dropTarget('ge:none', (d) => d.kind === 'project' || d.kind === 'group', (d) => (d.kind === 'group' ? dropGroup(null)(d) : dropProject(null, null)(d))))}>
           {g.group && (
-            <div className="ide-group-head" onContextMenu={(e) => { e.preventDefault(); setGroupMenu({ x: e.clientX, y: e.clientY, group: g.group! }) }}>
+            <div className="ide-group-head" {...dragSource({ kind: 'group', id: g.group.id })}
+              {...dropTarget(`g:${g.group.id}`, (d) => d.kind === 'group' || d.kind === 'project', (d) => (d.kind === 'group' ? dropGroup(g.group!.id)(d) : dropProject(g.group!.id, null)(d)))}
+              onContextMenu={(e) => { e.preventDefault(); setGroupMenu({ x: e.clientX, y: e.clientY, group: g.group! }) }}>
               <span className="ide-group-bar" style={{ background: gradientCss(g.group.gradient) }} aria-hidden />
               <span className="ide-group-name">{g.group.name}</span>
               <button type="button" className="ide-icon-btn" onClick={(e) => setGroupMenu({ x: e.clientX, y: e.clientY, group: g.group! })} title="Group actions" aria-label={`Actions for group ${g.group.name}`}>⋯</button>
@@ -115,7 +158,8 @@ export default function Sidebar() {
           )}
           {g.projects.map(({ project, sessions, tasks, worktrees }) => (
             <div key={project.id} className="ide-project">
-              <div className="ide-project-row" onContextMenu={(e) => openMenu(e, project)}>
+              <div className="ide-project-row" onContextMenu={(e) => openMenu(e, project)}
+                {...(project.id === HOME_ID ? {} : { ...dragSource({ kind: 'project', id: project.id }), ...dropTarget(`p:${project.id}`, (d) => d.kind === 'project' && d.id !== project.id, dropProject(project.groupId ?? null, project.id)) })}>
                 {project.badge
                   ? <span className="ide-project-badge" style={{ background: project.color }} aria-hidden>{project.badge}</span>
                   : <span className="ide-project-dot" style={{ background: project.color }} />}
@@ -124,7 +168,7 @@ export default function Sidebar() {
                 <button type="button" className="ide-icon-btn" onClick={() => setNewFor(project)} title="New session" aria-label={`New session in ${project.name}`}>+</button>
               </div>
               {sessions.map(({ session, ring, depth }) => (
-                <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} {...rowProps(session)} />
+                <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} {...rowProps(session)} dnd={sessionDnd(session)} />
               ))}
               <TaskRows tasks={tasks} onError={setError} />
               {worktrees.map((w) => (
@@ -136,7 +180,7 @@ export default function Sidebar() {
                     <button type="button" className="ide-icon-btn" onClick={() => setNewFor(w.project)} title="New session in this worktree" aria-label={`New session in ${w.project.name}`}>+</button>
                   </div>
                   {w.sessions.map(({ session, ring, depth }) => (
-                    <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} {...rowProps(session)} />
+                    <SessionRow key={session.id} session={session} ring={ring} depth={depth} active={session.id === activeId} onOpen={() => setActive(session.id)} {...rowProps(session)} dnd={sessionDnd(session)} />
                   ))}
                   <TaskRows tasks={w.tasks} onError={setError} />
                 </div>
@@ -220,8 +264,9 @@ export default function Sidebar() {
   )
 }
 
-function SessionRow({ session, ring, depth, active, onOpen, renaming, onRename, onMenu }: {
+function SessionRow({ session, ring, depth, active, onOpen, renaming, onRename, onMenu, dnd }: {
   session: IdeSession; ring: Ring; depth: number; active: boolean; onOpen(): void; renaming: boolean; onRename(name: string | null): void; onMenu(e: React.MouseEvent): void
+  dnd?: Record<string, unknown>
 }) {
   if (renaming) return (
     <form className="ide-session" style={depth ? { paddingLeft: 12 + depth * 14 } : undefined} onSubmit={(e) => { e.preventDefault(); onRename(new FormData(e.currentTarget).get('name') as string) }}>
@@ -229,7 +274,7 @@ function SessionRow({ session, ring, depth, active, onOpen, renaming, onRename, 
     </form>
   )
   return (
-    <button type="button" className="ide-session" data-active={active ? '' : undefined} onClick={onOpen} onContextMenu={onMenu} style={depth ? { paddingLeft: 12 + depth * 14 } : undefined}
+    <button type="button" className="ide-session" data-active={active ? '' : undefined} onClick={onOpen} onContextMenu={onMenu} {...dnd} style={depth ? { paddingLeft: 12 + depth * 14 } : undefined}
       title={`${AGENT_LABEL[session.adapterId]} · ${session.view}${session.createdBy === 'agent' ? ' · started by an agent' : ''}`}>
       <span className="ide-ring" data-ring={ring} aria-label={ring} />
       <span className="ide-session-name">{session.pinned ? '★ ' : ''}{session.name}</span>
