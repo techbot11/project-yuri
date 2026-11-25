@@ -20,6 +20,8 @@ import { useJobsStore } from '../stores/jobs'
 import { useAgentsStore } from '../stores/agents'
 import { usePermissionsStore } from '../stores/permissions'
 import { useAgentWatchStore } from '../stores/agent-watch'
+import { useIdeStore } from '../stores/ide'
+import { IDE_UNQUEUED, applyIdeMessage, setIdeSender } from '../lib/ide-messages'
 import { applyAgentMessage } from '../lib/agent-watch-messages'
 import { useChatHistoryStore } from '../stores/chat-history'
 import { useUsageStore } from '../stores/usage'
@@ -348,6 +350,8 @@ export function useDaemonSocket(port = 9600, onProjectDirs?: ProjectDirsCallback
     ws.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data)
+        // Yuri IDE's whole family is handled in one pure place (lib/ide-messages.ts).
+        if (typeof payload?.type === 'string' && payload.type.startsWith('ide_') && applyIdeMessage(useIdeStore, payload)) return
         switch (payload.type) {
           case 'status':
             // 'done' ends the turn that was cut, if any.
@@ -1031,7 +1035,8 @@ export function useDaemonSocket(port = 9600, onProjectDirs?: ProjectDirsCallback
     // cycles at startup — a setup "Check this key" or Save lost then left the
     // spinner hanging and the gate closed on a key the daemon never got.
     // Screen frames are the exception: a stale one is worthless and large.
-    if (data.type === 'video') return
+    // So are terminal keystrokes and resizes: replayed later they would type into the wrong moment.
+    if (data.type === 'video' || IDE_UNQUEUED.has(String(data.type))) return
     outboxRef.current = enqueue(outboxRef.current, JSON.stringify(data))
     // Only queue — never retryLink() here: that resets the backoff, so every send
     // from a page while the daemon is down would hammer reconnects and flicker
@@ -1040,6 +1045,12 @@ export function useDaemonSocket(port = 9600, onProjectDirs?: ProjectDirsCallback
     const closed = !ws || ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED
     if (closed && !retryTimerRef.current) openLink()
   }, [openLink])
+
+  // Yuri IDE components send through this window's link from anywhere (lib/ide-messages.ts).
+  useEffect(() => {
+    setIdeSender(sendRawJSON)
+    return () => setIdeSender(null)
+  }, [sendRawJSON])
 
   const mcpRemoveServer = useCallback((name: string) => {
     sendRawJSON({ type: 'mcp_remove_server', name })
