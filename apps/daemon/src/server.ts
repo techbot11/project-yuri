@@ -52,6 +52,7 @@ import { BRAIN_DEFAULTS, resolveBrainChoices } from './brain/brain-choice';
 import { agyHookChanged, createCliBrains, type CliBrains } from './brain/cli-brains';
 import { isIdeId } from './ide/approvals';
 import { startIde } from './ide/boot';
+import { ideRows } from './ide/rows';
 import type { IdeService } from './ide/service';
 import { IdeStreams, handleIdeMessage } from './ide/ws-contract';
 import { isBrainJob } from './brain/agy/approve';
@@ -2836,7 +2837,13 @@ export class DaemonServer {
   private async startIdeRuntime(): Promise<void> {
     const res = await startIde({
       db: getDb(),
-      broadcast: (m) => this.broadcast(m as Record<string, unknown>),
+      broadcast: (m) => {
+        this.broadcast(m as Record<string, unknown>);
+        // IDE sessions are notch rows too (and so reach awareness): refresh them on any IDE change.
+        if (this.ide && String((m as { type?: unknown }).type).startsWith('ide_')) {
+          this.agentWatch.setExternalRows('ide', ideRows(this.ide.state(), this.ide.statuses(), this.ide.approvals.pending_()));
+        }
+      },
       onOpencodeOwned: (ids) => this.opencodeWatch.skipSessions(ids),
       log: (msg) => console.log(msg),
     });

@@ -53,7 +53,8 @@ export interface AgentCapabilities {
 export interface NotchSession {
   id: string
   agent: AgentKind
-  source: 'yuri' | 'user'
+  /** 'ide': a Yuri IDE session (listed and remembered like the user's, but never typed into via iTerm). */
+  source: 'yuri' | 'user' | 'ide'
   name: string
   folder?: string
   /** Where it runs, for grouping and the row ("iTerm"). */

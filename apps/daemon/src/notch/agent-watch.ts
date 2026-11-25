@@ -300,7 +300,7 @@ export class DaemonAgentWatch {
   current(): { sessions: NotchSession[]; requests: WatchedPermissionRequest[]; questions: WatchedQuestionMessage[] } {
     const pending = this.running ? this.engine.pending() : []
     return {
-      sessions: this.running ? this.engine.sessions() : [],
+      sessions: this.running ? this.allSessions() : [],
       requests: pending.filter((r) => r.kind === 'approval').map(watchedToPermissionRequest),
       questions: pending.filter((r) => r.kind === 'question').map(watchedToQuestionMessage),
     }
@@ -337,6 +337,18 @@ export class DaemonAgentWatch {
   /** Awareness forwarding (agent-forward.ts): the last snapshot it saw, and its per-session memory. */
   private readonly forward = new AgentForward()
   private lastSessions: NotchSession[] = []
+  /** Yuri IDE's sessions (ide/rows.ts). The user's own opencode row for the same session yields to it. */
+  private externalRows: NotchSession[] = []
+
+  setExternalRows(_source: 'ide', rows: NotchSession[]): void {
+    this.externalRows = rows
+    this.scheduleSessions()
+  }
+
+  private allSessions(): NotchSession[] {
+    const ide = new Set(this.externalRows.map((r) => r.sessionId).filter(Boolean))
+    return [...this.engine.sessions().filter((s) => !(s.agent === 'opencode' && s.sessionId && ide.has(s.sessionId))), ...this.externalRows]
+  }
 
   /** A row the awareness store could not take is dropped — awareness never breaks the notch. */
   private forwardRows(rows: AwarenessEventInput[]): void {
@@ -385,7 +397,7 @@ export class DaemonAgentWatch {
     this.sessionsTimer = setTimeout(() => {
       this.sessionsTimer = null
       if (!this.running) return
-      const sessions = this.engine.sessions()
+      const sessions = this.allSessions()
       this.deps.broadcast({ type: 'agent_sessions_state', sessions })
       // Same debounce as the broadcast: the diff sees settled snapshots, not every hook event.
       this.forwardRows(this.forward.diff(this.lastSessions, sessions, Date.now()))
