@@ -1,8 +1,10 @@
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { PLUGIN_FILES, shouldDrop, stagePlugin } from './stage-daemon-deps.mjs'
+import * as staging from './stage-daemon-deps.mjs'
+
+const { PLUGIN_FILES, shouldDrop, stagePlugin } = staging
 
 /**
  * These rules decide what lands in the DMG. Two of them have already shipped a
@@ -43,6 +45,35 @@ describe('shouldDrop', () => {
     for (const keep of ['/lib/index.js', '/package.json', '/build/Release/better_sqlite3.node']) {
       expect(shouldDrop(keep), keep).toBe(false)
     }
+  })
+
+  it('keeps node-pty prebuilt binaries and spawn-helper', () => {
+    const host = `${process.platform}-${process.arch}`
+    expect(shouldDrop('/prebuilds', 'node-pty')).toBe(false)
+    expect(shouldDrop(`/prebuilds/${host}`, 'node-pty')).toBe(false)
+    expect(shouldDrop(`/prebuilds/${host}/pty.node`, 'node-pty')).toBe(false)
+    expect(shouldDrop(`/prebuilds/${host}/spawn-helper`, 'node-pty')).toBe(false)
+    expect(shouldDrop('/prebuilds/win32-x64/pty.node', 'node-pty')).toBe(true)
+    expect(shouldDrop('/prebuilds/darwin-arm64/pty.node', 'other-package')).toBe(true)
+  })
+
+  it('stages node-pty prebuilds with an executable spawn-helper', () => {
+    expect(staging.stageRuntimePackage).toBeTypeOf('function')
+
+    const root = mkdtempSync(join(tmpdir(), 'stage-node-pty-'))
+    const src = join(root, 'src')
+    const dest = join(root, 'dest')
+    const hostDir = join(src, 'prebuilds', `${process.platform}-${process.arch}`)
+    mkdirSync(hostDir, { recursive: true })
+    writeFileSync(join(hostDir, 'pty.node'), 'native')
+    writeFileSync(join(hostDir, 'spawn-helper'), 'helper')
+    chmodSync(join(hostDir, 'spawn-helper'), 0o644)
+
+    staging.stageRuntimePackage('node-pty', src, dest)
+
+    expect(readFileSync(join(dest, 'prebuilds', `${process.platform}-${process.arch}`, 'pty.node'), 'utf8')).toBe('native')
+    expect(statSync(join(dest, 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper')).mode & 0o777).toBe(0o755)
+    rmSync(root, { recursive: true, force: true })
   })
 })
 

@@ -13,6 +13,7 @@ allowBuilds:
   better-sqlite3: true
   electron: true
   esbuild: true
+  node-pty: true
   # Speaker ID (ResNet34) loads onnxruntime-node's prebuilt napi binaries from
   # its tarball; its install script (GPU provider downloads) is not needed.
   onnxruntime-node: false

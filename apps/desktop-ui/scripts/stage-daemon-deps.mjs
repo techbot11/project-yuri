@@ -30,7 +30,7 @@
  * never inside node_modules, which is read-only in an installed .app.
  */
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -47,7 +47,7 @@ const stageDir = join(outDir, 'node_modules')
  * `--external:` flags). Everything these depend on is discovered from their
  * manifests — hand-listing transitive deps turned into whack-a-mole.
  */
-const ROOTS = ['better-sqlite3', 'onnxruntime-node']
+const ROOTS = ['better-sqlite3', 'onnxruntime-node', 'node-pty']
 
 /** Needs an Electron-ABI rebuild (node-gyp, not N-API). */
 const NATIVE = new Set(['better-sqlite3'])
@@ -118,7 +118,13 @@ function collect(roots) {
  * — so every rule must keep the ancestors of anything it wants to keep. Getting
  * that wrong silently shipped an onnxruntime with no binaries at all.
  */
-export function shouldDrop(rel) {
+export function shouldDrop(rel, pkg) {
+  // node-pty's N-API binaries live in prebuilds/<platform>-<arch>/ (pty.node + spawn-helper); they ARE
+  // the runtime, so keep the host's and drop the rest. Checked before the generic rule below drops them.
+  if (pkg === 'node-pty') {
+    const p = rel.match(/^\/prebuilds(?:\/([^/]+))?/)
+    if (p) return p[1] !== undefined && p[1] !== `${process.platform}-${process.arch}`
+  }
   // Build inputs, and any model cache that leaked into node_modules.
   if (/(^|\/)(deps|\.github|prebuilds|\.cache|test|tests|docs)(\/|$)/.test(rel)) return true
   // Source maps, never read at runtime.
@@ -141,6 +147,22 @@ export function shouldDrop(rel) {
  * `<dir>/index` in it). Shipped as Resources/daemon/opencode-plugin, beside the daemon's dist,
  * where `resolvePluginPath` looks first.
  */
+/**
+ * Copy one runtime package into the staging dir, pruned by shouldDrop. node-pty's spawn-helper is
+ * installed without its execute bit, and macOS PTY spawns fail ("posix_spawnp failed") without it.
+ */
+export function stageRuntimePackage(name, src, dest) {
+  mkdirSync(dirname(dest), { recursive: true })   // scoped names have a directory level
+  cpSync(src, dest, {
+    recursive: true, dereference: true,
+    filter: (p) => !shouldDrop(p.slice(src.length), name),
+  })
+  if (name === 'node-pty') {
+    const helper = join(dest, 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper')
+    if (existsSync(helper)) chmodSync(helper, 0o755)
+  }
+}
+
 export const PLUGIN_FILES = ['index.js', 'package.json']
 
 /** Copies the built plugin into `dest`; throws, naming the build, when it is not built. */
@@ -167,14 +189,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(stageDir, { recursive: true })
 
-  for (const [name, src] of found) {
-    const dest = join(stageDir, name)
-    mkdirSync(dirname(dest), { recursive: true })   // scoped names have a directory level
-    cpSync(src, dest, {
-      recursive: true, dereference: true,
-      filter: (p) => !shouldDrop(p.slice(src.length)),
-    })
-  }
+  for (const [name, src] of found) stageRuntimePackage(name, src, join(stageDir, name))
   console.log(`[stage] staged ${found.size} packages`)
 
   // Replace the system-ABI binary with Electron's. prebuild-install writes into
