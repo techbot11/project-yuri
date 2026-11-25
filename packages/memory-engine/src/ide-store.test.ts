@@ -78,4 +78,20 @@ describe('IdeStore', () => {
     store.updateSettings({ activeProjectId: 'p1', chatDefaults: { claude: { permissionMode: 'plan' } } });
     expect(store.settings()).toMatchObject({ activeProjectId: 'p1', chatDefaults: { claude: { permissionMode: 'plan' } } });
   });
+  it('syncWorktreeProjects adds and removes children', () => {
+    const parent = project('/r', { color: '#7aa6d6', packageManager: 'pnpm' });
+    const kept = project('/r/.worktree/a', { parentProjectId: parent.id, worktreeBranch: 'a' });
+    const gone = project('/r/.worktree/b', { parentProjectId: parent.id, worktreeBranch: 'b' });
+    session(gone.id);
+    const r = store.syncWorktreeProjects(parent.id, [{ path: '/r/.worktree/a', branch: 'a' }, { path: '/elsewhere/c', branch: 'c' }, { path: '/elsewhere/d', branch: null }]);
+    expect(r.removed).toEqual([gone.id]);
+    expect(r.added.map((p) => [p.name, p.path, p.worktreeBranch, p.color, p.packageManager, p.parentProjectId])).toEqual([
+      ['c', '/elsewhere/c', 'c', '#7aa6d6', 'pnpm', parent.id], ['d', '/elsewhere/d', null, '#7aa6d6', 'pnpm', parent.id],
+    ]);
+    const st = store.state();
+    expect(st.projects.map((p) => p.id)).toContain(kept.id);
+    expect(st.projects.map((p) => p.id)).not.toContain(gone.id);
+    expect(st.sessions).toHaveLength(0);
+    expect(store.syncWorktreeProjects(parent.id, [{ path: '/r/.worktree/a', branch: 'a' }, { path: '/elsewhere/c', branch: 'c' }, { path: '/elsewhere/d', branch: null }])).toEqual({ added: [], removed: [] });
+  });
 });

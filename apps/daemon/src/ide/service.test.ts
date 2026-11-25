@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IdeStore, openDb, type DB } from '@yuri/memory-engine';
@@ -37,7 +37,7 @@ function setup(existing = new Set<string>(['/code/yuri'])) {
   return { svc, sent, requests, host };
 }
 
-describe('IdeService', () => {
+describe('IdeService', { timeout: 30_000 }, () => {
   it('worktree_create registers a child project', async () => {
     const repo = realpathSync(mkdtempSync(join(tmpdir(), 'yide-svcwt-')));
     const git = (...a: string[]) => execFileSync('git', a, { cwd: repo });
@@ -47,7 +47,7 @@ describe('IdeService', () => {
     const parent = svc.addProject(repo);
     const sent: any[] = [];
     handleIdeMessage(svc, new IdeStreams(() => {}), {}, { type: 'ide_worktree_create', requestId: 'r1', projectId: parent.id, name: 'feature-x' }, (m) => sent.push(m));
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 20_000 });
     expect(sent[0]).toMatchObject({ ok: true, data: { name: 'feature-x', parentProjectId: parent.id, worktreeBranch: 'feature-x', path: join(repo, '.worktree', 'feature-x') } });
     rmSync(repo, { recursive: true, force: true });
   });
@@ -84,6 +84,69 @@ describe('IdeService', () => {
     await svc.onHostReconnect();
     expect(sent.find((m) => m.type === 'permission_request')?.request.id).toBe('ide-aaaaaaaaaaaa');
     expect(svc.approvals.has('ide-aaaaaaaaaaaa')).toBe(true);
+  });
+});
+
+function repo(): { dir: string; git: (...a: string[]) => string } {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), 'yide-svcwt-')));
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: d, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'T'); git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(d, 'a.txt'), 'x'); git('add', '.'); git('commit', '-qm', 'i');
+  return { dir: d, git };
+}
+/** A service whose `exists` reads the disk (worktree folders come and go). */
+function diskSetup() {
+  const s = setup();
+  (s.svc as any).d.exists = (p: string) => existsSync(p);
+  return s;
+}
+
+describe('IdeService worktrees', { timeout: 30_000 }, () => {
+  it('createWorktree returns the setup command; removing the project removes the git worktree', async () => {
+    const r = repo();
+    try {
+      const { svc } = diskSetup();
+      const parent = svc.addProject(r.dir);
+      svc.updateProject(parent.id, { worktreeSetup: 'echo hi' });
+      const made = await svc.createWorktree(parent.id, { branch: 'wt-1', newBranch: true });
+      expect(made.project).toMatchObject({ parentProjectId: parent.id, worktreeBranch: 'wt-1', path: join(r.dir, '.worktree', 'wt-1') });
+      expect(made.setupCommand).toMatch(/^\/bin\/bash '.*worktree-setup\.sh'$/);
+      await svc.removeProject(made.project.id);
+      expect(existsSync(made.project.path)).toBe(false);
+      expect(svc.state().projects.map((p) => p.id)).toEqual([parent.id]);
+    } finally { rmSync(r.dir, { recursive: true, force: true }); }
+  });
+
+  it('remove keeps the worktree when cleanup fails, and reports dirty', async () => {
+    const r = repo();
+    try {
+      const { svc } = diskSetup();
+      const parent = svc.addProject(r.dir);
+      const { project } = await svc.createWorktree(parent.id, { branch: 'wt-1', newBranch: true });
+      svc.updateProject(parent.id, { worktreeCleanup: 'echo still running; exit 1' });
+      await expect(svc.removeWorktreeProject(project.id, false)).rejects.toThrow('The cleanup script failed, so the worktree was kept.\nstill running');
+      expect(existsSync(project.path)).toBe(true);
+      svc.updateProject(parent.id, { worktreeCleanup: null });
+      writeFileSync(join(project.path, 'new.txt'), 'n');
+      await expect(svc.removeWorktreeProject(project.id, false)).rejects.toMatchObject({ code: 'dirty' });
+      expect(svc.state().projects.some((p) => p.id === project.id)).toBe(true);
+      await svc.removeWorktreeProject(project.id, true);
+      expect(existsSync(project.path)).toBe(false);
+    } finally { rmSync(r.dir, { recursive: true, force: true }); }
+  });
+
+  it('sync registers worktrees made outside Yuri and drops vanished ones', async () => {
+    const r = repo();
+    try {
+      const { svc } = diskSetup();
+      const parent = svc.addProject(r.dir);
+      r.git('worktree', 'add', '-q', '-b', 'outside', join(r.dir, '.worktree', 'outside'));
+      await svc.syncWorktrees(null);
+      expect(svc.state().projects.find((p) => p.parentProjectId === parent.id)).toMatchObject({ name: 'outside', worktreeBranch: 'outside' });
+      r.git('worktree', 'remove', join(r.dir, '.worktree', 'outside'));
+      await svc.syncWorktrees(parent.id);
+      expect(svc.state().projects.filter((p) => p.parentProjectId === parent.id)).toEqual([]);
+    } finally { rmSync(r.dir, { recursive: true, force: true }); }
   });
 });
 

@@ -16,10 +16,11 @@ import type { HostClient } from './host-client';
 import type { HostEvent } from './host/protocol';
 import { newApprovalId } from './host/chat-manager';
 import type { IdeEditor } from './editor';
-import { addWorktree } from './git/worktree';
+import { addWorktree, listWorktrees, pruneWorktrees, removeWorktree } from './git/worktree';
+import { prepareSetupCommand, runCleanupScript } from './git/worktree-setup';
 
 export class IdeError extends Error {
-  constructor(readonly code: 'folder_missing' | 'adapter_unavailable' | 'not_found' | 'bad_request', message: string) { super(message); this.name = 'IdeError'; }
+  constructor(readonly code: 'folder_missing' | 'adapter_unavailable' | 'not_found' | 'bad_request' | 'dirty', message: string) { super(message); this.name = 'IdeError'; }
 }
 
 export interface IdeStreamsLike { push(sessionId: string, kind: 'pty' | 'chat', data: unknown): void }
@@ -75,28 +76,96 @@ export class IdeService {
     return project;
   }
   updateProject(id: string, patch: Parameters<IdeStore['updateProject']>[1]): void { this.d.store.updateProject(id, patch); this.changed(); }
+  /** Unregisters a project; a worktree project also has its git worktree removed (cleanup script first). */
   async removeProject(id: string): Promise<void> {
-    for (const s of this.state().sessions.filter((x) => x.projectId === id)) await this.stopSession(s.id).catch(() => {});
     const p = this.state().projects.find((x) => x.id === id);
-    if (p) this.editor?.forgetProject(id, p.path);
+    if (p?.parentProjectId) { await this.removeWorktreeProject(id, false); return; }
+    await this.forgetProjectLive(id);
     this.d.store.removeProject(id);
     this.syncOpencodeOwned();
     this.changed();
   }
   store(): IdeStore { return this.d.store; }
 
-  /** A linked worktree of `projectId` on a new branch `name`, registered as its own (child) project. */
-  async createWorktreeProject(projectId: string, name: string): Promise<IdeProject> {
-    const parent = this.state().projects.find((x) => x.id === projectId);
-    if (!parent) throw new IdeError('not_found', 'Project not found');
-    const r = await addWorktree(parent.path, name.trim());
+  /** The root project a worktree belongs to (itself for a root). */
+  private rootOf(projectId: string): IdeProject {
+    const p = this.state().projects.find((x) => x.id === projectId);
+    if (!p) throw new IdeError('not_found', 'Project not found');
+    const root = p.parentProjectId ? this.state().projects.find((x) => x.id === p.parentProjectId) : p;
+    if (!root) throw new IdeError('not_found', 'Parent project not found');
+    return root;
+  }
+
+  /**
+   * A linked worktree of the project (or of a worktree's parent), registered as a child project. Returns the
+   * setup script's command for the UI to run in a terminal the user can watch, and what .worktreeinclude copied.
+   */
+  async createWorktree(projectId: string, o: { branch: string; newBranch: boolean; base?: string }): Promise<{ project: IdeProject; setupCommand: string | null; copied: string[] }> {
+    const root = this.rootOf(projectId);
+    const r = await addWorktree(root.path, o);
     if (!r.ok) throw new IdeError('bad_request', r.error);
-    const project = this.d.store.addProject({
-      name: r.branch, path: r.path, color: parent.color, groupId: parent.groupId, badge: null, parentProjectId: parent.id,
-      worktreeBranch: r.branch, packageManager: parent.packageManager, worktreeSetup: null, worktreeCleanup: null,
-    });
+    await this.syncWorktrees(root.id);
+    const project = this.state().projects.find((x) => x.parentProjectId === root.id && x.path === r.path);
+    if (!project) throw new IdeError('not_found', 'The new worktree did not show up in git worktree list');
+    return { project, setupCommand: await prepareSetupCommand(root, r.path, r.branch), copied: r.copied ?? [] };
+  }
+
+  /**
+   * Removes a worktree project and its git worktree. The parent's cleanup script runs first; if it fails the
+   * worktree is kept. A worktree with changes is refused (`dirty`) unless `force`.
+   */
+  async removeWorktreeProject(id: string, force: boolean): Promise<void> {
+    const wt = this.state().projects.find((x) => x.id === id);
+    if (!wt?.parentProjectId) throw new IdeError('bad_request', 'Not a worktree');
+    const parent = this.state().projects.find((x) => x.id === wt.parentProjectId);
+    if (!parent) throw new IdeError('not_found', 'Parent project not found');
+    if (this.d.exists(wt.path)) {
+      const cleanup = await runCleanupScript(parent, wt.path, wt.worktreeBranch ?? '');
+      if (!cleanup.ok) throw new IdeError('bad_request', `The cleanup script failed, so the worktree was kept.\n${cleanup.output}`);
+    }
+    await this.forgetProjectLive(id);
+    if (this.d.exists(wt.path)) {
+      const r = await removeWorktree(parent.path, wt.path, force);
+      if (!r.ok) {
+        if (r.dirty) throw new IdeError('dirty', 'This worktree has changes that are not committed.');
+        throw new IdeError('bad_request', r.error);
+      }
+    }
+    await pruneWorktrees(parent.path);
+    if (!(await this.syncWorktrees(parent.id)).includes(id)) this.d.store.removeProject(id);
+    this.syncOpencodeOwned();
     this.changed();
-    return project;
+  }
+
+  /** Matches the worktree child projects of `projectId`'s root (or of every root) to `git worktree list`. */
+  async syncWorktrees(projectId: string | null): Promise<string[]> {
+    const roots = projectId ? [this.rootOf(projectId)] : this.state().projects.filter((p) => !p.parentProjectId);
+    const removedAll: string[] = [];
+    for (const root of roots) {
+      if (!this.d.exists(root.path)) continue;
+      const list = await listWorktrees(root.path);
+      if (!list.length) continue;
+      const rootPath = path.resolve(root.path);
+      const linked = list.filter((w) => !w.isMain && !w.isPrunable && path.resolve(w.path) !== rootPath).map((w) => ({ path: w.path, branch: w.branch }));
+      const want = new Set(linked.map((l) => l.path));
+      for (const c of this.state().projects.filter((p) => p.parentProjectId === root.id && !want.has(p.path))) await this.forgetProjectLive(c.id);
+      const { added, removed } = this.d.store.syncWorktreeProjects(root.id, linked);
+      removedAll.push(...removed);
+      if (added.length || removed.length) { this.syncOpencodeOwned(); this.changed(); }
+    }
+    return removedAll;
+  }
+
+  /** Stops everything live in a project (sessions) and drops its editor caches and language servers. */
+  private async forgetProjectLive(id: string): Promise<void> {
+    for (const s of this.state().sessions.filter((x) => x.projectId === id)) await this.stopSession(s.id).catch(() => {});
+    const p = this.state().projects.find((x) => x.id === id);
+    if (p) this.editor?.forgetProject(id, p.path);
+  }
+
+  /** Phase 2's "New worktree" in the new-session dialog: a new branch `name`. */
+  async createWorktreeProject(projectId: string, name: string): Promise<IdeProject> {
+    return (await this.createWorktree(projectId, { branch: name.trim(), newBranch: true })).project;
   }
 
   // ── sessions ──

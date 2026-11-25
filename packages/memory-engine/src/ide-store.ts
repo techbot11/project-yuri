@@ -63,6 +63,25 @@ export class IdeStore {
   }
   reorderProjects(ids: string[]): void { this.reorder('ide_projects', ids); }
 
+  /**
+   * Makes `parentId`'s worktree children match `git worktree list`: a linked worktree with no project gets
+   * one (named by its branch, styled like the parent); a child whose worktree is gone is removed with its rows.
+   */
+  syncWorktreeProjects(parentId: string, linked: { path: string; branch: string | null }[]): { added: IdeProject[]; removed: string[] } {
+    const parent = this.state().projects.find((p) => p.id === parentId);
+    if (!parent) return { added: [], removed: [] };
+    const children = this.state().projects.filter((p) => p.parentProjectId === parentId);
+    const want = new Set(linked.map((l) => l.path));
+    const removed = children.filter((c) => !want.has(c.path)).map((c) => c.id);
+    for (const id of removed) this.removeProject(id);
+    const have = new Set(children.map((c) => c.path));
+    const added = linked.filter((l) => !have.has(l.path)).map((l) => this.addProject({
+      name: l.branch ?? l.path.split('/').pop() ?? 'worktree', path: l.path, color: parent.color, groupId: parent.groupId, badge: null,
+      parentProjectId: parent.id, worktreeBranch: l.branch, packageManager: parent.packageManager, worktreeSetup: null, worktreeCleanup: null,
+    }));
+    return { added, removed };
+  }
+
   // ── groups ──
   addGroup(g: Omit<IdeGroup, 'id' | 'order'>): IdeGroup {
     const group: IdeGroup = { ...g, id: newId(), order: this.nextOrd('ide_groups') };
