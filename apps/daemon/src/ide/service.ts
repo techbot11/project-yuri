@@ -4,6 +4,7 @@
 // service, and the approvals broker, behind one object the WebSocket contract calls. State changes are
 // broadcast as `ide_state` (debounced); live output goes through IdeStreams to subscribed windows only.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
 import type { IdeStore } from '@yuri/memory-engine';
@@ -106,7 +107,9 @@ export class IdeService {
     const r = await addWorktree(root.path, o);
     if (!r.ok) throw new IdeError('bad_request', r.error);
     await this.syncWorktrees(root.id);
-    const project = this.state().projects.find((x) => x.parentProjectId === root.id && x.path === r.path);
+    // git reports real paths; a project registered through a symlink is matched by its real path too.
+    const real = (p: string) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    const project = this.state().projects.find((x) => x.parentProjectId === root.id && real(x.path) === real(r.path));
     if (!project) throw new IdeError('not_found', 'The new worktree did not show up in git worktree list');
     return { project, setupCommand: await prepareSetupCommand(root, r.path, r.branch), copied: r.copied ?? [] };
   }

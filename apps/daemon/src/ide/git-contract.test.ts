@@ -64,7 +64,7 @@ describe('git contract', { timeout: 30_000 }, () => {
     expect(s.data).toMatchObject({ branch: 'wt-1', path: '.worktree/wt-1', baseBranch: 'main' });
     const c = await ask({ type: 'ide_worktrees_create', projectId: p.id, branch: 'wt-1', newBranch: true });
     expect(c.data.project).toMatchObject({ parentProjectId: p.id, worktreeBranch: 'wt-1' });
-    expect(c.data.setupCommand).toContain('worktree-setup.sh');
+    expect(c.data.setupCommand).toContain('worktree-setup-wt-1.sh');
     expect(c.data.copied).toEqual([]);
     expect(await ask({ type: 'ide_worktrees_remove', projectId: c.data.project.id })).toMatchObject({ ok: true });
     expect(svc.state().projects).toHaveLength(1);

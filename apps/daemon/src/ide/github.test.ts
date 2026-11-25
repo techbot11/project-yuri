@@ -80,9 +80,12 @@ describe('github via gh', { timeout: 30_000 }, () => {
     const blocked = fakeGh(() => ({ stdout: JSON.stringify({ state: 'MERGED' }) }));
     expect(await mergePullRequest(root, 12, 'squash', blocked.gh)).toEqual({ ok: false, error: 'This pull request is already merged.' });
     expect(blocked.calls).toHaveLength(1);
-    const ok = fakeGh((a) => ({ stdout: a[1] === 'view' ? JSON.stringify({ state: 'OPEN', mergeStateStatus: 'CLEAN' }) : '' }));
+    const ok = fakeGh((a) => ({ stdout: a[1] === 'view' ? JSON.stringify({ state: 'OPEN', mergeStateStatus: 'CLEAN', headRefOid: 'c'.repeat(40) }) : '' }));
     expect(await mergePullRequest(root, 12, 'rebase', ok.gh)).toEqual({ ok: true });
-    expect(ok.calls[1]!.args).toEqual(['pr', 'merge', '12', '--rebase']);
+    expect(ok.calls[1]!.args).toEqual(['pr', 'merge', '12', '--rebase', '--match-head-commit', 'c'.repeat(40)]);
+    const noHead = fakeGh(() => ({ stdout: JSON.stringify({ state: 'OPEN', mergeStateStatus: 'CLEAN' }) }));
+    expect(await mergePullRequest(root, 12, 'merge', noHead.gh)).toMatchObject({ ok: false });
+    expect(noHead.calls).toHaveLength(1);
     const det = fakeGh((a) => ({ stdout: JSON.stringify(a[0] === 'api' ? { data: { repository: { ...EXTRAS.data.repository, viewerPermission: 'READ' } } } : DETAIL) }));
     const r = await getPullRequestDetail(root, 12, det.gh);
     expect(r.ok && r.pr.mergeBlockReason).toBe('You don’t have permission to merge in this repository.');
@@ -136,6 +139,15 @@ describe('github via gh', { timeout: 30_000 }, () => {
     const logs = await getPullRequestCheckLogs(root, [{ name: 'lint', url: 'https://github.com/acme/app/actions/runs/1/job/22' }, { name: 'ext', url: 'https://ci.example.com/x' }], gh);
     expect(logs).toEqual([{ name: 'lint', url: 'https://github.com/acme/app/actions/runs/1/job/22', log: 'error: failed\nok' }, { name: 'ext', url: 'https://ci.example.com/x', log: null }]);
     expect(calls[0]!.args).toEqual(['api', 'repos/acme/app/actions/jobs/22/logs']);
+    // A check URL on another host, or with dot segments, is never fetched with the user's gh token.
+    const other = fakeGh(() => ({ stdout: 'x' }));
+    const odd = await getPullRequestCheckLogs(root, [
+      { name: 'a', url: 'https://evil.example/acme/app/actions/runs/1/job/2' },
+      { name: 'b', url: 'https://github.com/../../actions/runs/1/job/2' },
+      { name: 'c', url: 'http://github.com/acme/app/actions/runs/1/job/2' },
+    ], other.gh);
+    expect(odd.map((x) => x.log)).toEqual([null, null, null]);
+    expect(other.calls).toHaveLength(0);
   });
 
   it('writeAgentBrief sanitises the slug and writes under the git dir', async () => {

@@ -73,7 +73,8 @@ export async function prepareSetupCommand(project: { path: string; worktreeSetup
   const script = project.worktreeSetup?.trim();
   if (!script) return null;
   try {
-    const file = path.join(await scriptDir(project.path), 'worktree-setup.sh');
+    // One file per worktree: a second worktree made before the first terminal starts must not overwrite it.
+    const file = path.join(await scriptDir(project.path), `worktree-setup-${path.basename(wt).replace(/[^a-zA-Z0-9._-]/g, '-') || 'worktree'}.sh`);
     const exports = Object.entries(scriptEnv(project.path, wt, branch)).map(([k, v]) => `export ${k}=${shellQuote(v)}`).join('\n');
     await fs.promises.writeFile(file, `set -e\n${exports}\n\n${script}\n`, { encoding: 'utf8', mode: 0o700 });
     return `/bin/bash ${shellQuote(file)}`;

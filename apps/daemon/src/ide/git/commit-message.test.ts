@@ -11,14 +11,14 @@ let root: string;
 let home: string;
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 
-interface Call { file: string; args: string[]; env: NodeJS.ProcessEnv; stdin: string }
+interface Call { file: string; args: string[]; env: NodeJS.ProcessEnv; stdin: string; cwd: string }
 
 /** A fake `claude` child: records the call, then exits with `code` after printing `out` / `err`. */
 function fakeSpawn(out: string, code = 0, err = '') {
   const calls: Call[] = [];
-  const spawn = ((file: string, args: string[], opts: { env: NodeJS.ProcessEnv }) => {
+  const spawn = ((file: string, args: string[], opts: { env: NodeJS.ProcessEnv; cwd: string }) => {
     const child = new EventEmitter() as any;
-    const call: Call = { file, args, env: opts.env, stdin: '' };
+    const call: Call = { file, args, env: opts.env, stdin: '', cwd: opts.cwd };
     calls.push(call);
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
@@ -62,8 +62,10 @@ describe('AI commit message', { timeout: 30_000 }, () => {
     expect(r).toEqual({ ok: true, message: 'fix: change a' });
     const c = f.calls[0]!;
     expect(c.file).toBe('/bin/claude');
-    expect(c.args.slice(0, 11)).toEqual(['-p', '--model', 'haiku', '--max-turns', '1', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--session-id']);
-    expect(c.args).toHaveLength(12);
+    expect(c.args.slice(0, 13)).toEqual(['-p', '--model', 'haiku', '--max-turns', '1', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', 'user', '--session-id']);
+    expect(c.args).toHaveLength(14);
+    expect(c.cwd).not.toBe(root);   // a neutral folder: the repo's own .claude/ hooks never load
+    expect(fs.existsSync(c.cwd)).toBe(false);
     expect(c.stdin).toContain('+two');
     expect(c.env.AGENT_WATCH_SKIP).toBe('1');
     expect(c.env.ECC_GATEGUARD).toBe('off');
@@ -104,14 +106,15 @@ describe('AI commit message', { timeout: 30_000 }, () => {
   it('removes the transcript file', async () => {
     fs.writeFileSync(path.join(root, 'a.txt'), 'two\n');
     const f = fakeSpawn('fix: a');
-    const dir = path.join(home, '.claude', 'projects', claudeProjectSlug(root));
-    fs.mkdirSync(dir, { recursive: true });
+    let dir = '';
     const orig = f.spawn;
     const spawn = ((file: string, args: string[], opts: any) => {
+      dir = path.join(home, '.claude', 'projects', claudeProjectSlug(fs.realpathSync(opts.cwd)));
+      fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, `${args[args.length - 1]}.jsonl`), '{}\n');
       return orig(file, args, opts);
     }) as any;
     await generateCommitMessage(root, { spawn, claude: () => '/bin/claude', home });
-    expect(fs.readdirSync(dir)).toEqual([]);
+    expect(fs.existsSync(dir)).toBe(false);
   });
 });

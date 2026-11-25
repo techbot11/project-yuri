@@ -110,7 +110,7 @@ describe('IdeService worktrees', { timeout: 30_000 }, () => {
       svc.updateProject(parent.id, { worktreeSetup: 'echo hi' });
       const made = await svc.createWorktree(parent.id, { branch: 'wt-1', newBranch: true });
       expect(made.project).toMatchObject({ parentProjectId: parent.id, worktreeBranch: 'wt-1', path: join(r.dir, '.worktree', 'wt-1') });
-      expect(made.setupCommand).toMatch(/^\/bin\/bash '.*worktree-setup\.sh'$/);
+      expect(made.setupCommand).toMatch(/^\/bin\/bash '.*worktree-setup-wt-1\.sh'$/);
       await svc.removeProject(made.project.id);
       expect(existsSync(made.project.path)).toBe(false);
       expect(svc.state().projects.map((p) => p.id)).toEqual([parent.id]);

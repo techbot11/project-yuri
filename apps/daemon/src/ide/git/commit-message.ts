@@ -1,8 +1,10 @@
 // apps/daemon/src/ide/git/commit-message.ts
 //
 // "Generate commit message with AI" in the Git panel: one `claude -p` run on the cheapest model, no tools,
-// no MCP servers, one turn, the diff on stdin (never argv). The throwaway transcript Claude Code writes for
-// it is deleted afterwards so it does not show up in the user's session history. No Gemini call.
+// no MCP servers, one turn, the diff on stdin (never argv). It runs in an empty temp folder with the user's
+// settings only (`--setting-sources user`): a cloned repo's own `.claude/` hooks or CLAUDE.md must not run or
+// steer anything just because the user asked for a message. The throwaway transcript is deleted afterwards.
+// No Gemini call.
 
 import { spawn as nodeSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -62,12 +64,13 @@ export async function generateCommitMessage(root: string, d: {
   const branch = (await runGit(root, ['symbolic-ref', '--short', 'HEAD'], { allowFailure: true })).stdout.trim();
 
   const sessionId = randomUUID();
-  const args = ['-p', '--model', 'haiku', '--max-turns', '1', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--session-id', sessionId];
+  const args = ['-p', '--model', 'haiku', '--max-turns', '1', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', 'user', '--session-id', sessionId];
   const spawn = d.spawn ?? nodeSpawn;
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'yuri-ide-commit-'));
   try {
     const out = await new Promise<string>((resolve, reject) => {
       const child = spawn(claude, args, {
-        cwd: root,
+        cwd,
         env: ideChildEnv(process.env, { GIT_TERMINAL_PROMPT: '0', ECC_GATEGUARD: 'off' }),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -90,6 +93,11 @@ export async function generateCommitMessage(root: string, d: {
   } catch (e) {
     return { ok: false, message: (e as Error).message || 'claude invocation failed' };
   } finally {
-    try { fs.unlinkSync(path.join(d.home ?? os.homedir(), '.claude', 'projects', claudeProjectSlug(root), `${sessionId}.jsonl`)); } catch { /* none written */ }
+    const home = d.home ?? os.homedir();
+    for (const dir of new Set([cwd, fs.realpathSync(cwd)])) {
+      try { fs.unlinkSync(path.join(home, '.claude', 'projects', claudeProjectSlug(dir), `${sessionId}.jsonl`)); } catch { /* none written */ }
+      try { fs.rmdirSync(path.join(home, '.claude', 'projects', claudeProjectSlug(dir))); } catch { /* not empty or absent */ }
+    }
+    try { fs.rmSync(cwd, { recursive: true, force: true }); } catch { /* gone */ }
   }
 }

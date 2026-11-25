@@ -65,3 +65,44 @@ typescript-language-server into a scratch dir, published "Type 'string' is not a
 answered hover in ~4 s. NOT done: the manual app walk (`docs/TESTING-yuri-ide.md` §7: tree actions, Trash, Finder
 drop, dockview tabs, Go/Java servers) and a packaged-app check; Go (gopls install) and Java (jdtls download) were not
 run live.
+
+## Phase 3 tasks (git, worktrees, pull requests, terminals)
+
+Implementer: Claude directly. Plan: `docs/superpowers/plans/2026-11-25-yuri-ide-phase-3.md`.
+
+| Task | Rounds | Outcome | Commit | Notes |
+|---|---|---|---|---|
+| Plan | — | done | 9a31e51 | |
+| 1 Git core | 1 fix | done | 579a97f | 16 git tests on real repos + a bare origin. Checkout of a remote branch now TRACKS it (`checkout --track`); the reference made a new branch off HEAD. git suites got 30 s timeouts: the machine was loaded (load avg ~8) and repo setup alone took ~1 s. |
+| 2 AI commit message | — | done | 7bf380d | 8 tests, fake spawn. Same flags Yuri's brain roll-ups already use (`--tools '' --strict-mcp-config --max-turns 1`). |
+| 3 Worktrees | 1 fix | done | 8182859 | 9 worktree + 3 service + 1 store test. `wt-N` suggestions, existing-branch worktrees, cleanup-first removal (`dirty` → force), sync at boot. |
+| 4 Pull requests | — | done | 187a8f6 | 11 tests with a fake gh. User text passed as `--body=…` / `-f key=…`. |
+| 5 Terminals + scripts | — | done | 5a7fa7f | Store table `ide_terminals` (ids `t_…`), PTYs in the session host; scripts for node/Go/Java ported into one file (`ide/scripts.ts`, plan said five). package.json script names are shell-quoted (the reference passed them raw). |
+| 6 Contract + wiring | — | done | a8d8628 | 5 contract tests; full daemon suite 3144 passed / 25 skipped. |
+| 7 Renderer helpers | 1 fix | done | df71d49 | Graph lanes, briefs, patch parser, hand-off target, panel ids: 52 IDE lib tests. |
+| 8 Git panel | — | done | cb53f22 | Plan's seven `git/*` components folded into `GitPanel.tsx` + `GitGraph.tsx`; ChangesPanel became its sections. Stash message via an in-app dialog (Electron has no `window.prompt`). |
+| 9 Worktree UI | — | done | 2d71ad1 | Project ⋯ menu; setup script runs in a "Worktree setup" terminal tab; `ide_worktree_create` retired for `ide_worktrees_create`. |
+| 10 PR tab | — | done | 8ed269d | `ide_pty_submit` added so hand-offs reach terminal-view agents around the user's draft. Markdown link clicks open the browser. |
+| 11 Terminal panel + scripts palette | — | done | 0a4a3a8 | ⌃\` toggles; "Run Script…" in the title bar. |
+| 12 Review fixes + docs | — | see below | (this commit) | |
+
+**Independent review (security reviewer subagent, daemon diff) and fixes:** (1) pathspec magic (`*`, `:(top)*`) in stage /
+unstage / discard could reach outside a project that is a subfolder of a repo → those commands run with `--literal-pathspecs`
+(not globally: `check-ignore` and `stash` refuse it); (2) the commit-message `claude -p` ran in the repo, loading its `.claude/`
+hooks → now in an empty temp folder with `--setting-sources user`; (3) Go launch.json string `args`/`buildFlags` reached the
+shell raw → split and quoted; (4) CI-log fetch trusted any host/path in a check URL → only https, the PR's own host, no dot
+segments; (5) a project registered through a symlink failed "did not show up" after creating a worktree → matched by real path;
+(6) merge now pinned with `--match-head-commit`; (7) setup scripts written per worktree, not one shared file; (9) the working-tree
+side of a diff no longer follows a symlink out of the project. (8, arbitrary terminal commands over the token-gated socket, is by
+design.)
+
+**Live checks:** `gh` signed in: `lookupPullRequest` on this repo answered `{available: true, pr: null}` (no PR for this branch);
+`getPullRequestDetail(#32)` read state `merged`, 29 files, merge methods squash/merge/rebase via GraphQL, and resolved the local
+diff range. git, worktree and script paths are exercised on real temp repos by the unit tests.
+
+## Phase 3 summary (2026-11-25)
+
+Code-complete. Workspace typecheck 23/23 and build 13/13 (before the review fixes; daemon rebuilt after them), desktop-ui 834
+tests, IDE daemon folder 155, full daemon suite 3142 passed / 25 skipped with 3 timeouts and memory-engine 210 + 1 timing
+failure, all at load average ~30 in files Phase 3 did not touch — each passed when re-run alone (73 + 8). Name gate clean.
+NOT done: the manual app walk (`docs/TESTING-yuri-ide.md` §8) and a packaged-app check.

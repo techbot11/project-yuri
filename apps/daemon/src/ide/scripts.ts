@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { IdeProjectScripts, IdeScript } from '@yuri/shared-types';
+import { tokenizeArgs } from './agents/core';
 
 type Pm = 'npm' | 'pnpm' | 'yarn' | 'bun';
 export interface Jdk { home: string; major: number }
@@ -170,7 +171,8 @@ function makefileTargets(root: string): IdeScript[] {
 
 function goScripts(root: string): IdeProjectScripts | null {
   if (!exists(root, 'go.mod')) return null;
-  const flagList = (v: unknown) => (Array.isArray(v) ? asList(v).map(shq) : asList(v));
+  // A string value is split like a shell would split simple quoting, then every word is quoted: never raw shell.
+  const flagList = (v: unknown) => (Array.isArray(v) ? asList(v) : asList(v).flatMap((x) => tokenizeArgs(x))).map(shq);
   const launch = readLaunchConfigs(root, ['go']).flatMap((c): IdeScript[] => {
     if (unresolved(c)) return [];
     const mode = typeof c.mode === 'string' ? c.mode : 'auto';

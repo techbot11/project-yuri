@@ -20,6 +20,10 @@ const MAX_BUFFER = 16 * 1024 * 1024;
 
 export interface GitResult { stdout: string; stderr: string; code: number }
 
+// Commands that take paths from the UI run with --literal-pathspecs: `*` or `:(top)x` must name that file, never
+// match files outside the project folder. (Not global: check-ignore and stash refuse literal pathspecs.)
+const LITERAL = '--literal-pathspecs';
+
 export async function runGit(cwd: string, args: string[], { allowFailure = false } = {}): Promise<GitResult> {
   try {
     const { stdout, stderr } = await execFileAsync('git', args, { cwd, maxBuffer: MAX_BUFFER, env: ideChildEnv(process.env, { GIT_TERMINAL_PROMPT: '0' }) });
@@ -98,12 +102,12 @@ async function computeStatus(root: string): Promise<IdeGitStatus> {
 
 export async function stage(root: string, paths: readonly unknown[]): Promise<void> {
   const rel = relPaths(root, paths);
-  if (rel.length) await runGit(root, ['add', '--', ...rel]);
+  if (rel.length) await runGit(root, [LITERAL, 'add', '--', ...rel]);
 }
 
 export async function unstage(root: string, paths: readonly unknown[]): Promise<void> {
   const rel = relPaths(root, paths);
-  if (rel.length) await runGit(root, ['restore', '--staged', '--', ...rel]);
+  if (rel.length) await runGit(root, [LITERAL, 'restore', '--staged', '--', ...rel]);
 }
 
 /** Throws away working-tree changes: tracked files back to the index, untracked files deleted. */
@@ -111,11 +115,21 @@ export async function discard(root: string, paths: readonly unknown[]): Promise<
   const rel = relPaths(root, paths);
   if (!rel.length) return;
   // One untracked path makes `checkout` refuse the whole list, so tracked and untracked go separately.
-  const tracked = new Set((await runGit(root, ['ls-files', '-z', '--', ...rel], { allowFailure: true })).stdout.split('\0').filter(Boolean));
+  const tracked = new Set((await runGit(root, [LITERAL, 'ls-files', '-z', '--', ...rel], { allowFailure: true })).stdout.split('\0').filter(Boolean));
   const t = rel.filter((p) => tracked.has(p));
   const u = rel.filter((p) => !tracked.has(p));
-  if (t.length) await runGit(root, ['checkout', '--', ...t], { allowFailure: true });
-  if (u.length) await runGit(root, ['clean', '-f', '--', ...u], { allowFailure: true });
+  if (t.length) await runGit(root, [LITERAL, 'checkout', '--', ...t], { allowFailure: true });
+  if (u.length) await runGit(root, [LITERAL, 'clean', '-f', '--', ...u], { allowFailure: true });
+}
+
+/** The working-tree file, unless it is (or sits behind) a symlink that leads out of the project. */
+async function readInside(root: string, rel: string): Promise<string | null> {
+  try {
+    const real = await fs.promises.realpath(path.join(root, rel));
+    const realRoot = await fs.promises.realpath(root);
+    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) return null;
+    return await fs.promises.readFile(real, 'utf8');
+  } catch { return null; }
 }
 
 async function showAt(root: string, ref: string, rel: string): Promise<string | null> {
@@ -139,7 +153,7 @@ export async function fileVersions(root: string, p: string, staged: boolean, opt
     const [original, modified] = await Promise.all([showAt(root, 'HEAD', rel!), showAt(root, '', rel!)]);
     return { original, modified };
   }
-  const [index, modified] = await Promise.all([showAt(root, '', rel!), fs.promises.readFile(path.join(root, rel!), 'utf8').catch(() => null)]);
+  const [index, modified] = await Promise.all([showAt(root, '', rel!), readInside(root, rel!)]);
   if (index === null && modified !== null) return { original: await showAt(root, 'HEAD', rel!), modified };
   return { original: index, modified };
 }

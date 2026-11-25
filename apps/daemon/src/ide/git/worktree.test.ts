@@ -88,7 +88,7 @@ describe('worktrees', { timeout: 30_000 }, () => {
   it('prepareSetupCommand writes the script with the env', async () => {
     expect(await prepareSetupCommand({ path: root, worktreeSetup: '  ' }, '/w', 'b')).toBeNull();
     const cmd = await prepareSetupCommand({ path: root, worktreeSetup: 'pnpm install' }, "/w/it's", 'b');
-    const file = path.join(root, '.git', 'yuri-ide', 'worktree-setup.sh');
+    const file = path.join(root, '.git', 'yuri-ide', "worktree-setup-it-s.sh");
     expect(cmd).toBe(`/bin/bash '${file}'`);
     const body = fs.readFileSync(file, 'utf8');
     expect(body).toContain('set -e');

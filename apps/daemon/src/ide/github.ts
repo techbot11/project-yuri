@@ -244,7 +244,8 @@ export function excerptLog(raw: string): string {
   return text.length > LOG_MAX_BYTES ? `…\n${text.slice(-LOG_MAX_BYTES)}` : text;
 }
 
-const ACTIONS_JOB_URL = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/actions\/runs\/\d+\/job\/(\d+)/;
+const ACTIONS_JOB_URL = /^https:\/\/([A-Za-z0-9.-]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/actions\/runs\/\d+\/job\/(\d+)(?:[/?#]|$)/;
+const SEGMENT_OK = (x: string) => x !== '.' && x !== '..';
 
 /** Logs of up to five failing GitHub Actions checks (other CI → `log: null`). */
 export function getPullRequestCheckLogs(root: string, checks: { name: string; url: string | null }[], gh: GhRun = runGh): Promise<{ name: string; url: string | null; log: string | null }[]> {
@@ -252,6 +253,9 @@ export function getPullRequestCheckLogs(root: string, checks: { name: string; ur
     const job = c.url ? ACTIONS_JOB_URL.exec(c.url) : null;
     if (!job) return { ...c, log: null };
     const [, host, owner, name, jobId] = job;
+    // Only the PR's own host (a check's URL comes from whoever posted the check), and no `.`/`..` path tricks.
+    const known = repoByProject.get(root)?.host ?? 'github.com';
+    if (host!.toLowerCase() !== known.toLowerCase() || !SEGMENT_OK(owner!) || !SEGMENT_OK(name!)) return { ...c, log: null };
     const args = ['api'];
     if (host !== 'github.com') args.push('--hostname', host!);
     args.push(`repos/${owner}/${name}/actions/jobs/${jobId}/logs`);
@@ -315,18 +319,20 @@ export async function reviewPullRequest(root: string, number: number, verdict: k
 }
 
 const MERGE_FLAGS = { squash: '--squash', merge: '--merge', rebase: '--rebase' } as const;
-/** Merges after re-reading the PR's merge state (it may have changed since the panel loaded). */
+/** Merges after re-reading the PR's merge state (it may have changed since the panel loaded), pinned to that head. */
 export async function mergePullRequest(root: string, number: number, method: IdePrMergeMethod, gh: GhRun = runGh): Promise<IdeActionResult> {
   if (!validNumber(number)) return NOT_A_NUMBER;
   const flag = MERGE_FLAGS[method];
   if (!flag) return { ok: false, error: 'Pick a merge method' };
-  const view = await gh(root, ['pr', 'view', String(number), '--json', 'state,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup']);
+  const view = await gh(root, ['pr', 'view', String(number), '--json', 'state,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,headRefOid']);
   if (view.code !== 0) return { ok: false, error: errorText(view) };
   const facts = parseJson(view.stdout);
   if (!facts) return { ok: false, error: 'Could not read the pull request’s merge state.' };
   const blocked = mergeBlockReason(facts);
   if (blocked) return { ok: false, error: blocked };
-  return toAction(await gh(root, ['pr', 'merge', String(number), flag]));
+  // Pinned to the head just checked: a push landing in between makes GitHub refuse instead of merging unseen commits.
+  if (!isCommitHash(facts.headRefOid)) return { ok: false, error: 'Could not read the pull request’s head commit.' };
+  return toAction(await gh(root, ['pr', 'merge', String(number), flag, '--match-head-commit', facts.headRefOid]));
 }
 
 const prLinkCache = new Map<string, { mtimeMs: number; size: number; urls: string[] }>();

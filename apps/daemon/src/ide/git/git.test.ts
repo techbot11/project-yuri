@@ -186,4 +186,19 @@ describe('ide git: commits, remotes, branches, graph, stash', { timeout: 30_000 
     expect((await stashDrop(root, '--all')).ok).toBe(false);
     expect((await stashDrop(root, 'stash@{0}')).ok).toBe(true);
   });
+
+  it('pathspec magic is taken literally; a symlink out of the project reads as missing', async () => {
+    w('keep1.txt', 'k'); w('keep2.txt', 'k');
+    await discard(root, ['*']);
+    await discard(root, [':(top)*']);
+    expect(fs.existsSync(path.join(root, 'keep1.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'keep2.txt'))).toBe(true);
+    await stage(root, ['*']).catch(() => {});
+    expect(git('diff', '--cached', '--name-only').trim()).toBe('');
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'yide-out-'));
+    fs.writeFileSync(path.join(outside, 'secret'), 's');
+    fs.symlinkSync(path.join(outside, 'secret'), path.join(root, 'link'));
+    expect((await fileVersions(root, 'link', false)).modified).toBeNull();
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
 });

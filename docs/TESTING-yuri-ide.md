@@ -1,4 +1,4 @@
-# Testing Yuri IDE (Phase 1)
+# Testing Yuri IDE
 
 Manual walk for what unit tests can't prove. Spec `docs/superpowers/specs/2026-11-24-yuri-ide-design.md`,
 plan `docs/superpowers/plans/2026-11-24-yuri-ide-phase-1.md`.
@@ -86,9 +86,57 @@ Prerequisites: a project that is a git repo with some TypeScript, plus `rg`, `np
 11. **Terminal extras.** ⌘F in a terminal opens Find (Enter / Shift+Enter); URLs are clickable and open in the browser.
 12. Monaco loads only in IDE mode: Yuri's normal window does not fetch the `Workspace-*.js` chunk.
 
-## Known limits after Phase 2
+## 8. Git, worktrees, pull requests, terminals (Phase 3)
 
-- Git beyond the Changes panel (commit, branches, log/graph, stash, push/pull), worktree list/remove/setup scripts,
-  PRs, plain terminals and project scripts come in Phase 3; team mode and the agent control server in Phase 4.
-- Removing a worktree project from the sidebar does not remove the git worktree yet (Phase 3).
-- Voice approval of `ide-` cards comes in Phase 5; answer by click.
+Prerequisites: a project that is a git repo with an `origin` you can push to, `gh` installed and signed in (`gh auth status`),
+Claude Code installed (for the AI commit message). Nothing below runs git or gh unless you click it (status is read every 4 s).
+
+1. **Git panel** (right). Branch button shows the branch with ↑/↓. Stage / unstage / discard files and "Discard staged"
+   (confirms, says how many new files are deleted). "Working tree is clean." when there is nothing.
+2. **Commit.** Stage a file; ✦ writes a one-line message (Claude Code, haiku, no tools — check `~/.claude/projects/…` gets no new
+   transcript for it); without anything staged ✦ is disabled with "Stage changes to generate a commit message". Commit; the
+   draft survives switching tabs. With nothing staged and the branch ahead/behind the button reads "Sync Changes n↑ m↓"; on an
+   unpublished branch "Publish Branch".
+3. **Remotes.** ⋯ → Fetch / Pull / Push: a notice says "<Op> succeeded|failed" with git's output. Pull on a branch with no
+   upstream but an `origin/<branch>` sets it ("Tracking origin/<branch>"); without one it says to push first.
+4. **Branches.** Branch button → "Search or create branch…": Local / Remote lists, "current". Picking a remote branch makes a
+   local branch that TRACKS it (`git rev-parse --abbrev-ref @{upstream}`). A new name + Enter asks "Create branch …?". Try `-D`
+   or `a b`: refused, nothing changes.
+5. **Stash.** ⋯ → Stash changes (optional message, untracked files included); ⋯ → Stashes → an entry → Apply / Pop / Drop
+   (Drop confirms).
+6. **Graph.** Expand Graph: lanes and merges draw in Yuri's colours, HEAD's node is hollow, refs badge (branch/remote/tag);
+   "Load more" after 100. Click a commit → its files (renames show `old →`); click a file → a read-only diff tab `<file> @ <short>`;
+   right-click → Copy Commit Hash / Copy Commit Message.
+7. **Worktrees.** Project ⋯ → New Worktree…: suggests `wt-N`, folder `.worktree/wt-N`; New branch (from the current branch) or
+   Existing branch. Put `.env` in `.gitignore` and `.worktreeinclude`: it is copied, a tracked file listed there is not.
+   Project ⋯ → Setup and cleanup…: set setup `echo $YURI_IDE_WORKTREE_BRANCH; pnpm install` — a new worktree opens a "Worktree
+   setup" terminal running it. Set cleanup `exit 1`, then worktree ⋯ → Delete worktree…: "The cleanup script failed, so the
+   worktree was kept." Clear it; with an uncommitted file the delete asks again ("Discard them and delete") before `--force`.
+   `git worktree add` in a shell, then project ⋯ → Sync worktrees (or restart): the worktree appears; remove it in the shell and
+   sync: it goes.
+8. **Pull requests.** On a branch with a PR the Git panel shows `#n title` with a checks dot → opens the PR tab: Conversation
+   (description, comments, reviews, review conversations with Reply… / Resolve / Unresolve and "For agent"), Files changed
+   (unified diff per file, threads in place, hover a line → + → "Leave a comment on this line…"), the merge box (decision, checks
+   with Details, method, Merge — confirms "Merge #n into base?"; a block reason instead when it can't), and Comment / Approve /
+   Request changes (your own PR: "You can’t review your own pull request"). A comment that starts with `--` posts as text.
+9. **Hand-offs.** Tick "For agent" on threads → bottom bar "N review conversations queued for the agent" → Send to agent: the
+   brief lands in `<repo>/.git/yuri-ide/briefs/pr-<n>-review.md` and the session chosen top-right (the one that opened the PR,
+   else the latest; or a new Claude Code session) gets one prompt pointing at it — chat or terminal view. "Fix with agent" does the
+   same with the failing checks' log excerpts.
+10. **Terminals.** Status bar "Terminals" (or ⌃\`) opens the bottom panel: + makes a login shell in the focused project;
+    double-click renames; × deletes; ⌘-click opens one as a tab. Restart the daemon (touch a daemon file in dev): the shell keeps
+    running and redraws. Title bar "Run Script…": the project's scripts (pnpm/yarn/bun/npm by lockfile or the project's override;
+    Go launch configs + Makefile + go tasks; Maven/Gradle with wrapper and the JDK the project asks for, "not installed" when
+    missing) plus Install / Clean; Enter runs it in a new terminal; when it exits, "Run again" re-runs it in place.
+
+## Known limits after Phase 3
+
+- The AI commit message always uses Claude Code (haiku), even in a project whose sessions use opencode: opencode has no one-shot
+  run that stays out of the user's session list.
+- A finished script terminal's output is not kept by the session host: reopening its tab after it exited shows an empty screen
+  with "Run again".
+- "Files changed" is a unified diff (no side-by-side); a line comment can only go on a line that is in the patch.
+- Worktrees made outside Yuri are picked up at daemon start and on "Sync worktrees", not by a file watcher.
+- The typed `commit_made` event (spec §5.8 events bus) is not emitted yet; the bus itself is not built.
+- Team mode and the agent control server come in Phase 4; voice approval of `ide-` cards in Phase 5.
+- The manual walk above (and Phases 1–2's) has not been run in the app; only the automated checks and a live, read-only `gh` smoke (see the build log).
