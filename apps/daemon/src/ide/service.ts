@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdeHistoryEntry, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
 import { appendClaudeTitle, claudeTranscriptPath, listClaudeHistory, readClaudeTitle } from './history';
 import { idleSessionsToArchive } from './archive';
-import { claudeUsage, limitsFromSdk, opencodeMessagesUsage, type ClaudeUsage, type UsageLimits } from './usage';
+import { claudeUsage, limitsFromSdk, opencodeMessagesUsage, type ClaudeUsage, type UsageLimits, opencodeLimitsFrom } from './usage';
 import type { IdeStore } from '@yuri/memory-engine';
 import type { ApprovalAnswer } from './agents/claude-chat';
 import { resolveUnixShell, type IdeAdapterRegistry, type RoleArgs } from './agents/core';
@@ -559,10 +559,11 @@ export class IdeService {
     return value;
   }
 
-  async usageNow(home?: string): Promise<{ claude: ClaudeUsage & { limits: UsageLimits | null }; opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null }> {
-    const [claude, rawLimits] = await Promise.all([
+  async usageNow(home?: string): Promise<{ claude: ClaudeUsage & { limits: UsageLimits | null }; opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null; opencodeLimits: ReturnType<typeof opencodeLimitsFrom> }> {
+    const [claude, rawLimits, ocLimits] = await Promise.all([
       claudeUsage(home),
       this.d.host.request('usage.limits', { claudePath: this.d.claudePath(), env: ideChildEnv(process.env, { ECC_GATEGUARD: 'off' }) }).catch(() => null),
+      Promise.resolve().then(() => this.d.opencode.usageLimits()).catch(() => null),
     ]);
     const ocSessions = this.state().sessions.filter((s) => s.adapterId === 'opencode' && s.resumeId);
     let opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null = null;
@@ -571,7 +572,7 @@ export class IdeService {
       const costs = rows.map((r) => r.costUsd).filter((c): c is number => c !== null);
       opencode = { sessions: rows, totalCostUsd: costs.length ? costs.reduce((a, b) => a + b, 0) : null };
     }
-    return { claude: { ...claude, limits: limitsFromSdk(rawLimits) }, opencode };
+    return { claude: { ...claude, limits: limitsFromSdk(rawLimits) }, opencode, opencodeLimits: opencodeLimitsFrom(ocLimits) };
   }
 
   /** Archives sessions idle for 5 days (when the user has auto-archive on); returns the ids archived. */

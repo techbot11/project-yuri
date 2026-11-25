@@ -138,3 +138,31 @@ export function limitsFromSdk(usage: any): UsageLimits | null {
   const plan = typeof usage.subscription_type === 'string' ? PLAN_NAMES[usage.subscription_type] ?? usage.subscription_type : null;
   return { windows, ...(plan ? { note: `${plan} plan` } : {}) };
 }
+
+/** opencode's plan limits (`experimental.usage.limits` on the user's service): the OpenCode Go allowance and Console budgets. */
+export function opencodeLimitsFrom(res: any): (UsageLimits & { usageURL: string | null }) | null {
+  const d = res?.data;
+  if (!d || typeof d !== 'object') return null;
+  const when = (t: unknown): string | null => {
+    const n = Number(t);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return new Date(n < 1e12 ? n * 1000 : n).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  };
+  const pct = (v: unknown) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)));
+  const windows: UsageLimitWindow[] = [];
+  for (const [k, label] of [['rolling', 'Go · rolling'], ['weekly', 'Go · weekly'], ['monthly', 'Go · monthly']] as const) {
+    const m = d.go?.[k];
+    if (!m || typeof m.percent !== 'number') continue;
+    windows.push({ label, usedPercent: pct(m.percent), resetsAt: when(m.resetsAt), ...(m.limited ? { detail: 'Limited until it resets' } : {}) });
+  }
+  const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  for (const b of Array.isArray(d.budgets) ? d.budgets : []) {
+    const limit = Number(b?.limit); const spent = Number(b?.spent);
+    if (!(limit > 0) || !Number.isFinite(spent)) continue;
+    windows.push({ label: `Monthly budget${b.shared ? ' (shared)' : ''}`, usedPercent: pct((spent / limit) * 100), resetsAt: when(b.resetsAt), detail: `${usd(spent)} of ${usd(limit)}` });
+  }
+  if (!windows.length) return null;
+  const name = typeof d.workspace?.name === 'string' && d.workspace.name.trim() ? d.workspace.name.trim().slice(0, 60) : null;
+  const url = typeof d.workspace?.usageURL === 'string' && /^https:\/\//.test(d.workspace.usageURL) ? d.workspace.usageURL.slice(0, 300) : null;
+  return { windows, ...(name ? { note: `${name} workspace` } : {}), usageURL: url };
+}

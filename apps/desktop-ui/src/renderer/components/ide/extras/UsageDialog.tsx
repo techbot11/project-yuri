@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import '../../../styles/ide-extras.css'
 import { ideRequest } from '../../../lib/ide-messages'
-import { formatTokens, formatUsd, gaugeTone, type IdeUsage } from '../../../lib/ide-extras'
+import { formatTokens, formatUsd, gaugeTone, type IdeUsage, type UsageLimitWindow } from '../../../lib/ide-extras'
 
 export default function UsageDialog({ onClose }: { onClose(): void }) {
   const [u, setU] = useState<IdeUsage | null>(null)
@@ -23,18 +23,7 @@ export default function UsageDialog({ onClose }: { onClose(): void }) {
           <div className="ide-x-body">
             <section className="ide-usage-card">
               <div className="ide-x-head"><strong>Claude Code</strong><span className="ide-x-meta">{c.totals.sessions} sessions · {formatTokens(c.totals.totalTokens)} tokens</span></div>
-              {c.limits ? (
-                <div className="ide-usage-gauges">
-                  {c.limits.note && <span className="ide-x-meta">{c.limits.note}</span>}
-                  {c.limits.windows.map((w) => (
-                    <div key={w.label} className="ide-usage-gauge" data-tone={gaugeTone(w.usedPercent)}>
-                      <span>{w.label}</span>
-                      <span className="ide-usage-bar"><span style={{ width: `${w.usedPercent}%` }} /></span>
-                      <span className="ide-x-meta">{w.usedPercent}% used{w.resetsAt ? ` · resets ${w.resetsAt}` : ''}{w.detail ? ` · ${w.detail}` : ''}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : <p className="ide-hint">Plan limits aren't available (Claude Code did not report them).</p>}
+              {c.limits ? <Gauges limits={c.limits} /> : <p className="ide-hint">Plan limits aren't available (Claude Code did not report them).</p>}
               <table className="ide-usage-table">
                 <thead><tr><th>Model</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total</th></tr></thead>
                 <tbody>{c.byModel.map((m) => (
@@ -50,6 +39,12 @@ export default function UsageDialog({ onClose }: { onClose(): void }) {
             </section>
             <section className="ide-usage-card">
               <div className="ide-x-head"><strong>opencode</strong>{u.opencode?.totalCostUsd != null && <span className="ide-x-meta">{formatUsd(u.opencode.totalCostUsd)} as opencode reports it</span>}</div>
+              {u.opencodeLimits ? (
+                <>
+                  <Gauges limits={u.opencodeLimits} />
+                  {u.opencodeLimits.usageURL && <p className="ide-hint">Details: <span className="ide-x-meta" style={{ userSelect: 'text' }}>{u.opencodeLimits.usageURL}</span></p>}
+                </>
+              ) : <p className="ide-hint">No plan limits from opencode (its service isn't running, or you aren't on OpenCode Go or a Console workspace).</p>}
               {!u.opencode ? <p className="ide-hint">No opencode sessions in Yuri IDE, or your opencode service isn't running.</p> : (
                 <table className="ide-usage-table">
                   <thead><tr><th>Session</th><th>Tokens</th><th>Cost</th></tr></thead>
@@ -61,6 +56,21 @@ export default function UsageDialog({ onClose }: { onClose(): void }) {
         )}
         <div className="ide-dialog-actions"><button type="button" className="btn" onClick={onClose}>Close</button></div>
       </div>
+    </div>
+  )
+}
+
+function Gauges({ limits }: { limits: { windows: UsageLimitWindow[]; note?: string } }) {
+  return (
+    <div className="ide-usage-gauges">
+      {limits.note && <span className="ide-x-meta">{limits.note}</span>}
+      {limits.windows.map((w) => (
+        <div key={w.label} className="ide-usage-gauge" data-tone={gaugeTone(w.usedPercent)}>
+          <span>{w.label}</span>
+          <span className="ide-usage-bar"><span style={{ width: `${w.usedPercent}%` }} /></span>
+          <span className="ide-x-meta">{w.usedPercent}% used{w.resetsAt ? ` · resets ${w.resetsAt}` : ''}{w.detail ? ` · ${w.detail}` : ''}</span>
+        </div>
+      ))}
     </div>
   )
 }

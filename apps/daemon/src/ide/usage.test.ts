@@ -62,3 +62,30 @@ describe('usage', () => {
     await expect(readPlan('notes.txt', home)).rejects.toThrow();
   });
 });
+
+describe('opencode plan limits', () => {
+  it('maps the Go allowance and Console budgets to gauge rows', async () => {
+    const { opencodeLimitsFrom } = await import('./usage');
+    const reset = Date.UTC(2026, 10, 30, 12, 0);
+    const r = opencodeLimitsFrom({ data: {
+      workspace: { id: 'w1', name: 'Team', usageURL: 'https://example.test/usage' },
+      go: { rolling: { percent: 12.6, limited: false, resetsAt: reset }, weekly: { percent: 140, limited: true, resetsAt: reset / 1000 }, monthly: { percent: 3, limited: false, resetsAt: reset } },
+      budgets: [{ id: 'b', limit: 50, spent: 12.5, scope: 'each', per: 'set', coverage: 'all', models: [], vendors: [], picked: false, shared: true, resetsAt: reset }],
+    } });
+    expect(r!.note).toBe('Team workspace');
+    expect(r!.windows.map((w) => [w.label, w.usedPercent, w.detail ?? null])).toEqual([
+      ['Go · rolling', 13, null], ['Go · weekly', 100, 'Limited until it resets'], ['Go · monthly', 3, null],
+      ['Monthly budget (shared)', 25, '$12.50 of $50.00'],
+    ]);
+    expect(r!.windows[0]!.resetsAt).toBeTruthy();
+    expect(r!.windows[1]!.resetsAt).toBe(r!.windows[0]!.resetsAt);   // seconds and ms read the same
+    expect(r!.usageURL).toBe('https://example.test/usage');
+  });
+  it('is null when opencode reports nothing usable', async () => {
+    const { opencodeLimitsFrom } = await import('./usage');
+    expect(opencodeLimitsFrom({ data: null })).toBeNull();
+    expect(opencodeLimitsFrom(undefined)).toBeNull();
+    expect(opencodeLimitsFrom({ data: { workspace: { id: 'w' }, budgets: [] } })).toBeNull();
+    expect(opencodeLimitsFrom({ data: { workspace: { id: 'w', usageURL: 'javascript:alert(1)' }, go: { rolling: { percent: 5, limited: false, resetsAt: 0 } } } })!.usageURL).toBeNull();
+  });
+});

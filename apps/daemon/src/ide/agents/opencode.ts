@@ -70,6 +70,13 @@ export class OpencodeIdeAdapter {
     await c.session.prompt({ sessionID: resumeId, text });
   }
 
+  /** The raw `experimental.usage.limits` answer of the user's service (null when it is down or the call fails). */
+  async usageLimits(): Promise<unknown> {
+    const c = await this.d.connect().catch(() => null);
+    if (!c?.experimental?.usage?.limits) return null;
+    return c.experimental.usage.limits({}).catch(() => null);
+  }
+
   /** The user renamed the IDE session: opencode's own lists show the same title. */
   async setTitle(resumeId: string, title: string): Promise<void> {
     if (!SESSION_ID_RE.test(resumeId)) return;

@@ -11,6 +11,8 @@ export interface IdeUsage {
   claude: { totals: TokenCounts & { sessions: number }; byModel: (TokenCounts & { model: string })[]; daily: { date: string; totalTokens: number }[];
     firstAt: number | null; lastAt: number | null; limits: { windows: UsageLimitWindow[]; note?: string } | null }
   opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null
+  /** opencode's own plan limits (OpenCode Go allowance, Console budgets), when its service reports them. */
+  opencodeLimits?: { windows: UsageLimitWindow[]; note?: string; usageURL: string | null } | null
 }
 export interface ExtItem { id: string; name: string; description: string; version?: string; enabled: boolean; sourcePath?: string; canDelete: boolean; canToggle: boolean }
 export interface ExtList { global: ExtItem[]; project: ExtItem[]; groups?: { key: string; label: string; version?: string; items: ExtItem[] }[] }
