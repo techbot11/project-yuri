@@ -5,7 +5,7 @@ import { IdeStore, openDb, type DB } from '@yuri/memory-engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claudeAdapter } from './agents/claude-launcher';
 import { IdeAdapterRegistry } from './agents/core';
-import { claudeTranscriptPath, cleanSummary, encodeProjectPath, listClaudeHistory, readClaudeTitle } from './history';
+import { appendClaudeTitle, claudeTranscriptPath, cleanSummary, encodeProjectPath, listClaudeHistory, readClaudeTitle } from './history';
 import { IdeService } from './service';
 
 let home: string;
@@ -69,6 +69,21 @@ describe('Claude history', () => {
     transcript('/code/app', ID1, [{ type: 'summary', aiTitle: 'Auto' }, { type: 'summary', customTitle: 'Mine' }]);
     expect(await readClaudeTitle('/code/app', ID1, home)).toEqual({ title: 'Mine', byUser: true });
   });
+
+  it('pushes a name back as one custom-title line, trimmed and capped', async () => {
+    transcript('/code/app', ID1, [{ type: 'summary', aiTitle: 'Auto' }]);
+    const f = claudeTranscriptPath('/code/app', ID1, home)!;
+    const before = fs.readFileSync(f, 'utf8').split('\n').length;
+    expect(appendClaudeTitle('/code/app', ID1, '  say "hi"\nthere  ', home)).toBe(true);
+    const lines = fs.readFileSync(f, 'utf8').trimEnd().split('\n');
+    expect(lines.length).toBe(before);   // exactly one new line (the file ended with a newline before)
+    expect(JSON.parse(lines.at(-1)!)).toEqual({ type: 'custom-title', customTitle: 'say "hi" there', sessionId: ID1 });
+    expect(await readClaudeTitle('/code/app', ID1, home)).toEqual({ title: 'say "hi" there', byUser: true });
+    appendClaudeTitle('/code/app', ID1, 'x'.repeat(1000), home);
+    expect(JSON.parse(fs.readFileSync(f, 'utf8').trimEnd().split('\n').at(-1)!).customTitle).toHaveLength(120);
+    expect(appendClaudeTitle('/code/app', ID2, 'none', home)).toBe(false);
+    expect(appendClaudeTitle('/code/app', ID1, '   ', home)).toBe(false);
+  });
 });
 
 describe('IdeService history and titles', () => {
@@ -87,6 +102,16 @@ describe('IdeService history and titles', () => {
     cleanup.push(() => svc.dispose());
     return { svc, requests, project: svc.addProject('/code/app') };
   }
+
+  it('a rename reaches Claude\'s transcript and opencode\'s title', async () => {
+    transcript('/code/app', ID1, [{ type: 'user', cwd: '/code/app', message: { content: 'a' } }]);
+    const { svc, project } = setup();
+    const s = await svc.resumeFromHistory({ projectId: project.id, adapterId: 'claude', resumeId: ID1, view: 'terminal', title: 'a' });
+    svc.renameSession(s.id, '  Fix the login  ', home);
+    expect(svc.session(s.id)).toMatchObject({ name: 'Fix the login', nameSetByUser: true });
+    expect(await readClaudeTitle('/code/app', ID1, home)).toEqual({ title: 'Fix the login', byUser: true });
+    expect(() => svc.renameSession(s.id, '  ')).toThrow(/name/);
+  });
 
   it('lists both agents and resume re-opens the existing session', async () => {
     transcript('/code/app', ID1, [{ type: 'user', cwd: '/code/app', message: { content: 'a' } }], 2_000_000_000_000);

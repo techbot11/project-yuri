@@ -159,6 +159,18 @@ function tailTitles(file: string): { aiTitle: string | null; customTitle: string
 }
 
 /** The title Claude gave a session (a title the user set with /rename wins), or null. */
+/**
+ * Pushes a name back to Claude Code (what its own /rename writes): one `custom-title` record appended to the
+ * session's transcript, so `claude --resume` and the user's own Claude lists show the same name. False when
+ * the transcript is not found or the name is empty.
+ */
+export function appendClaudeTitle(cwd: string, resumeId: string, name: string, home?: string): boolean {
+  const title = oneLine(name, 120);
+  const f = title ? claudeTranscriptPath(cwd, resumeId, home) : null;
+  if (!f) return false;
+  try { fs.appendFileSync(f, `${JSON.stringify({ type: 'custom-title', customTitle: title, sessionId: resumeId })}\n`); return true; } catch { return false; }
+}
+
 export async function readClaudeTitle(cwd: string, resumeId: string, home?: string): Promise<{ title: string; byUser: boolean } | null> {
   const f = claudeTranscriptPath(cwd, resumeId, home);
   if (!f) return null;

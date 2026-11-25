@@ -70,6 +70,13 @@ export class OpencodeIdeAdapter {
     await c.session.prompt({ sessionID: resumeId, text });
   }
 
+  /** The user renamed the IDE session: opencode's own lists show the same title. */
+  async setTitle(resumeId: string, title: string): Promise<void> {
+    if (!SESSION_ID_RE.test(resumeId)) return;
+    const c = await this.client();
+    await c.session.update({ sessionID: resumeId, title });
+  }
+
   async interrupt(resumeId: string): Promise<void> {
     const c = await this.client();
     await c.session.interrupt({ sessionID: resumeId });

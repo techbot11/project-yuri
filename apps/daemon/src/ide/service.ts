@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdeHistoryEntry, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
-import { claudeTranscriptPath, listClaudeHistory, readClaudeTitle } from './history';
+import { appendClaudeTitle, claudeTranscriptPath, listClaudeHistory, readClaudeTitle } from './history';
 import { idleSessionsToArchive } from './archive';
 import { claudeUsage, limitsFromSdk, opencodeMessagesUsage, type ClaudeUsage, type UsageLimits } from './usage';
 import type { IdeStore } from '@yuri/memory-engine';
@@ -281,10 +281,16 @@ export class IdeService {
     this.changed();
   }
 
-  renameSession(id: string, name: string): void {
-    if (!name.trim()) throw new IdeError('bad_request', 'Give the session a name');
-    this.d.store.updateSession(id, { name: name.trim(), nameSetByUser: true });
+  /** Renames a session and pushes the name back to its agent (Claude's transcript / opencode's title), best effort. */
+  renameSession(id: string, name: string, home?: string): void {
+    const n = name.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!n) throw new IdeError('bad_request', 'Give the session a name');
+    this.d.store.updateSession(id, { name: n, nameSetByUser: true });
     this.changed();
+    const s = this.session(id);
+    if (!s?.resumeId) return;
+    if (s.adapterId === 'claude') appendClaudeTitle(s.cwd, s.resumeId, n, home);
+    else if (s.adapterId === 'opencode') void this.d.opencode.setTitle(s.resumeId, n).catch(() => {});
   }
 
   /** Ids with a live PTY or chat in the session host right now. */

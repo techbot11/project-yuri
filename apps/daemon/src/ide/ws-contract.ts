@@ -142,7 +142,7 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
     case 'ide_groups_remove': run(() => { store.removeGroup(str(payload.id)); svc.changed(); }); break;
     case 'ide_groups_reorder': run(() => { store.reorderGroups(payload.ids ?? []); svc.changed(); }); break;
     case 'ide_sessions_create': run(() => svc.startSession({ projectId: str(payload.projectId), adapterId: payload.adapterId, view: payload.view, name: str(payload.name) || undefined })); break;
-    case 'ide_sessions_rename': run(() => { store.updateSession(str(payload.id), { name: str(payload.name), nameSetByUser: true }); svc.changed(); }); break;
+    case 'ide_sessions_rename': run(() => { if (!svc.session(str(payload.id))) throw new IdeError('not_found', 'Session not found'); svc.renameSession(str(payload.id), str(payload.name)); }); break;
     case 'ide_sessions_remove': run(() => svc.removeSession(str(payload.id))); break;
     case 'ide_sessions_reorder': run(() => { store.reorderSessions(str(payload.projectId), payload.ids ?? []); svc.changed(); }); break;
     case 'ide_sessions_set_pinned': run(() => { store.updateSession(str(payload.id), { pinned: !!payload.pinned }); svc.changed(); }); break;
