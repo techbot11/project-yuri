@@ -16,6 +16,7 @@
 //   ide_chat_set_permission_mode|ide_chat_set_model {sessionId, value} · ide_approval_respond {id, answer}
 //   ide_settings_update {patch} · ide_get_state · ide_worktree_create {projectId, name}
 //   + the editor's ide_fs_* / ide_symbols_* / ide_git_* / ide_lsp_* requests (editor-contract.ts)
+//   + git panel / worktrees / PRs / terminals / scripts (git-contract.ts); terminals stream through ide_subscribe like sessions
 // daemon → UI: ide_result {requestId, ok, error?, code?, data?} (asker) · ide_state {state, status} · ide_status
 //   ide_pty {sessionId, data} / ide_chat {sessionId, items} (subscribers) · ide_chat_queue · ide_approval
 //   ide_approval_resolved · ide_opencode {available} · ide_session_exit
@@ -24,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatItem } from '@yuri/shared-types';
 import { EDITOR_TYPES, editorRequest } from './editor-contract';
+import { GIT_TYPES, gitRequest } from './git-contract';
 import { importReferenceState } from './import';
 import { IdeError, type IdeService } from './service';
 
@@ -35,7 +37,7 @@ export const IDE_TYPES: ReadonlySet<string> = new Set([
   'ide_subscribe', 'ide_unsubscribe', 'ide_pty_input', 'ide_pty_resize',
   'ide_chat_send', 'ide_chat_queue', 'ide_chat_send_now', 'ide_chat_queue_remove', 'ide_chat_retract', 'ide_chat_interrupt',
   'ide_chat_models', 'ide_chat_set_permission_mode', 'ide_chat_set_model', 'ide_approval_respond', 'ide_settings_update',
-  'ide_import', 'ide_worktree_create', ...EDITOR_TYPES,
+  'ide_import', 'ide_worktree_create', ...EDITOR_TYPES, ...GIT_TYPES,
 ]);
 
 const FLUSH_MS = 16;
@@ -102,6 +104,8 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
     run(() => { if (!ed) throw new IdeError('not_found', 'The editor is not running'); return editorRequest(ed, payload); });
     return true;
   }
+
+  if (GIT_TYPES.has(type)) { run(() => gitRequest(svc, payload)); return true; }
 
   switch (type) {
     case 'ide_worktree_create': run(() => svc.createWorktreeProject(str(payload.projectId), str(payload.name))); break;

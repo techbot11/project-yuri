@@ -320,6 +320,10 @@ export class IdeService {
   /** What a newly subscribed window needs to draw the session: terminal replay or chat items. */
   async initial(id: string): Promise<{ replay?: string; items?: ChatItem[]; queue?: { id: string; text: string }[] }> {
     const s = this.session(id);
+    if (!s && this.terminal(id)) {
+      const snap = await this.d.host.request<{ sessions: { id: string; replay?: string }[] }>('snapshot');
+      return { replay: snap.sessions.find((x) => x.id === id)?.replay ?? '' };
+    }
     if (!s) return {};
     if (s.view === 'terminal') {
       const snap = await this.d.host.request<{ sessions: { id: string; replay?: string }[] }>('snapshot');

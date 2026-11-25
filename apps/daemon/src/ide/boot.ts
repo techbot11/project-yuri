@@ -87,6 +87,8 @@ export async function startIde(d: {
     opencode.start();
     await service.onHostReconnect();   // a reused host may already hold sessions and pending approvals
     const svc = service;
+    // Worktrees made or removed outside Yuri (a terminal, another app) show up / go away. Read-only git.
+    void svc.syncWorktrees(null).catch((e) => d.log(`ide: worktree sync failed: ${(e as Error).message}`));
     return { ok: true, service: svc, stop: () => { editor.dispose(); svc.dispose(); opencode.stop(); host.close(); } };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
