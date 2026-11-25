@@ -77,7 +77,9 @@ function projectDirs(projectPath: string, home?: string): string[] {
   const target = encodeProjectPath(projectPath);
   let names: string[];
   try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return []; }
-  return names.filter((n) => n === target || (n.startsWith(target) && n[target.length] === '-')).map((n) => path.join(base, n));
+  // The Home project is the home folder: every other folder sits under it, so only its own slug counts.
+  const isHome = path.resolve(projectPath) === path.resolve(home ?? os.homedir());
+  return names.filter((n) => n === target || (!isHome && n.startsWith(target) && n[target.length] === '-')).map((n) => path.join(base, n));
 }
 
 const inside = (root: string, p: string) => { const r = path.resolve(root); const x = path.resolve(p); return x === r || x.startsWith(r + path.sep); };

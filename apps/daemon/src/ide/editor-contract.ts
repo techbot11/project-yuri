@@ -41,6 +41,12 @@ export async function editorRequest(ed: IdeEditor, p: any): Promise<unknown> {
   const root = ed.root(projectId);
   if (!root) throw new IdeError('not_found', 'Project not found');
   const f = ed.files;
+  // Home is the whole home folder: no file index, search, symbols or language servers over it (as in the reference).
+  if (projectId === 'home') {
+    if (p.type === 'ide_fs_list_files' || p.type === 'ide_fs_search' || p.type === 'ide_symbols_list') return [];
+    if (p.type === 'ide_lsp_ensure') return { projectId, languageId: str(p.languageId), state: 'unavailable', detail: 'Not in Home' };
+    if (p.type === 'ide_lsp_request' || p.type === 'ide_lsp_notify') throw new IdeError('bad_request', 'Not in Home');
+  }
   switch (p.type as string) {
     case 'ide_fs_read_dir': return f.readDir(root, str(p.path)).catch(() => []);
     case 'ide_fs_list_files': return f.listAll(root).catch(() => []);

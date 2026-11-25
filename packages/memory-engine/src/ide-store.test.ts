@@ -31,6 +31,18 @@ describe('IdeStore', () => {
     expect(project('/code/api').order).toBe(1);
   });
 
+  it('ensureHomeProject adds Home first, once, and follows the home folder', () => {
+    const p = project('/code/yuri');
+    store.ensureHomeProject('/Users/me');
+    store.ensureHomeProject('/Users/me');
+    const s = store.state();
+    expect(s.projects.map((x) => x.id)).toEqual(['home', p.id]);
+    expect(s.projects[0]).toMatchObject({ id: 'home', name: 'Home', path: '/Users/me', color: '#94a3b8', groupId: null, parentProjectId: null });
+    store.updateProject('home', { color: '#123456', badge: 'HM' });
+    store.ensureHomeProject('/Users/other');
+    expect(store.state().projects[0]).toMatchObject({ path: '/Users/other', color: '#123456', badge: 'HM', name: 'Home' });
+  });
+
   it('removeProject removes its sessions', () => {
     const p = project('/code/yuri');
     const q = project('/code/api');

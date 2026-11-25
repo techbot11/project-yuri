@@ -1,10 +1,15 @@
 import type { IdeApprovalRequest, IdeGroup, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTask } from './ide-types'
 
+/** The Home project's fixed id (the daemon's HOME_PROJECT_ID). */
+export const HOME_ID = 'home'
+
 export type Ring = 'working' | 'needs-you' | 'idle'
 export interface SidebarSession { session: IdeSession; ring: Ring; /** 0 for the user's; 1+ for sessions an agent started under another. */ depth: number }
 export interface SidebarTask { task: IdeTask; count: number; waiting: boolean }
 export interface SidebarGroup {
   group: IdeGroup | null
+  /** The Home project's own section (the home folder; first, never grouped). */
+  home?: boolean
   projects: { project: IdeProject; sessions: SidebarSession[]; tasks: SidebarTask[]; worktrees: { project: IdeProject; sessions: SidebarSession[]; tasks: SidebarTask[] }[] }[]
 }
 
@@ -36,8 +41,8 @@ export function sidebarModel(state: IdeState, status: Record<string, IdeSessionS
       count: (state.taskMembers ?? []).filter((m) => m.taskId === task.id && m.state !== 'dismissed').length,
       waiting: (state.taskGates ?? []).some((g) => g.taskId === task.id && !g.decision),
     }))
-  const projectsIn = (groupId: string | null) => state.projects
-    .filter((p) => (p.groupId ?? null) === groupId && !p.parentProjectId)
+  const projectsIn = (groupId: string | null, home = false) => state.projects
+    .filter((p) => (home ? p.id === HOME_ID : (p.groupId ?? null) === groupId && !p.parentProjectId && p.id !== HOME_ID))
     .sort((a, b) => a.order - b.order)
     .map((project) => ({
       project, sessions: sessionsOf(project), tasks: tasksOf(project),
@@ -46,7 +51,8 @@ export function sidebarModel(state: IdeState, status: Record<string, IdeSessionS
     }))
   const groups = [...state.groups].sort((a, b) => a.order - b.order).map((group) => ({ group, projects: projectsIn(group.id) }))
   const ungrouped = projectsIn(null)
-  return ungrouped.length ? [...groups, { group: null, projects: ungrouped }] : groups
+  const home = projectsIn(null, true)
+  return [...(home.length ? [{ group: null, home: true, projects: home }] : []), ...groups, ...(ungrouped.length ? [{ group: null, projects: ungrouped }] : [])]
 }
 
 /** The main process's native helpers (preload `window.yuri.ide`); absent outside Electron. */

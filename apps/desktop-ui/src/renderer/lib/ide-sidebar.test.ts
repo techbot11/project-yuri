@@ -25,6 +25,16 @@ describe('sidebarModel', () => {
     expect(m.map((g) => g.group?.name ?? '(none)')).toEqual(['A', 'B', '(none)'])
   })
 
+  it('Home is its own section, always first, even when it is reordered or the state lists it late', () => {
+    const m = sidebarModel(base({
+      groups: [{ id: 'g1', name: 'A', gradient: 'ocean', order: 0 }],
+      projects: [project('p1', 0, 'g1'), project('loose', 1), { ...project('home', 5), name: 'Home' }],
+    }), {}, [])
+    expect(m.map((g) => (g.home ? 'home' : g.group?.name ?? '(none)'))).toEqual(['home', 'A', '(none)'])
+    expect(m[0]!.projects.map((p) => p.project.id)).toEqual(['home'])
+    expect(m.at(-1)!.projects.map((p) => p.project.id)).toEqual(['loose'])
+  })
+
   it('pinned sessions first', () => {
     const m = sidebarModel(base({ projects: [project('p', 0)], sessions: [session('a', 'p', 0), session('b', 'p', 1, { pinned: true })] }), {}, [])
     expect(m[0]!.projects[0]!.sessions.map((s) => s.session.id)).toEqual(['b', 'a'])

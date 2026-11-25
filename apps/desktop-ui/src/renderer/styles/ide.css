@@ -73,6 +73,10 @@
 .ide-icon-btn:hover { color: var(--acc); border-color: var(--line2); }
 .ide-group { margin-top: 6px; }
 .ide-group-name { margin: 6px 12px 2px; font-size: 11px; color: var(--mut); padding-left: 8px; border-left: 2px solid var(--acc); }
+.ide-group-head { display: flex; align-items: center; gap: 6px; margin: 8px 8px 2px 12px; }
+.ide-group-head .ide-group-name { margin: 0; padding: 0; border: 0; flex: 1; font-weight: 600; letter-spacing: .02em; }
+.ide-group-bar { width: 4px; height: 14px; border-radius: 2px; flex: none; }
+.ide-group[data-home] { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 .ide-project { margin-top: 2px; }
 .ide-project-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 12px; }
 .ide-project-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
@@ -226,3 +230,9 @@
 .ide-msg-task[data-status="running"] .ide-task-status { color: var(--acc); }
 .ide-msg-task[data-status="failed"] .ide-task-status { color: var(--danger); }
 .ide-signin-btn { display: block; margin-top: 8px; }
+.ide-project-badge { min-width: 18px; height: 16px; padding: 0 3px; border-radius: 4px; flex: none; font-size: 9px; font-weight: 700; line-height: 16px; text-align: center; color: var(--bg); }
+.ide-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.ide-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.ide-swatch-wide { width: 34px; border-radius: 6px; }
+.ide-swatch[aria-pressed="true"] { border-color: var(--ink); }
+.ide-swatches input[type="color"] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line2); border-radius: 4px; background: none; }

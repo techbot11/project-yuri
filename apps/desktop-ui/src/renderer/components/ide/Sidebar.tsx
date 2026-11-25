@@ -3,11 +3,13 @@ import { useIdeStore } from '../../stores/ide'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import FilesView from './FilesView'
 import { ideRequest } from '../../lib/ide-messages'
-import { ideNative, sidebarModel, type Ring, type SidebarTask } from '../../lib/ide-sidebar'
+import { HOME_ID, ideNative, sidebarModel, type Ring, type SidebarTask } from '../../lib/ide-sidebar'
+import { gradientCss } from '../../lib/ide-gradients'
+import { EditProjectDialog, GroupDialog } from './ProjectDialogs'
 import { TASK_STATUS_COPY, taskEnded } from '../../lib/ide-team'
 import { liveSessionsIn, worktreeName } from '../../lib/ide-git'
 import { CreateWorktreeDialog, ProjectScriptsDialog, createWorktree, deleteWorktree, type WorktreeCreated } from './WorktreeDialogs'
-import type { IdeAdapterId, IdeProject, IdeSession, IdeTerminal, IdeView } from '../../lib/ide-types'
+import type { IdeAdapterId, IdeGroup, IdeProject, IdeSession, IdeTerminal, IdeView } from '../../lib/ide-types'
 
 const AGENT_LABEL: Record<IdeAdapterId, string> = { claude: 'Claude Code', opencode: 'opencode', plain: 'Terminal' }
 
@@ -38,6 +40,9 @@ export default function Sidebar() {
     onMenu: (e: React.MouseEvent) => { e.preventDefault(); setSessionMenu({ x: e.clientX, y: e.clientY, session }) },
   })
   const [worktreeFor, setWorktreeFor] = useState<IdeProject | null>(null)
+  const [editProject, setEditProject] = useState<IdeProject | null>(null)
+  const [groupDialog, setGroupDialog] = useState<{ group?: IdeGroup; addProjectId?: string } | null>(null)
+  const [groupMenu, setGroupMenu] = useState<{ x: number; y: number; group: IdeGroup } | null>(null)
   const [scriptsFor, setScriptsFor] = useState<IdeProject | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -92,6 +97,7 @@ export default function Sidebar() {
         <span>Projects</span>
         <span>
           <button type="button" className="ide-icon-btn" onClick={importFile} title="Import projects from file…" aria-label="Import projects from file">⇣</button>
+          <button type="button" className="ide-icon-btn" onClick={() => setGroupDialog({})} title="New group" aria-label="New group">▤</button>
           <button type="button" className="ide-icon-btn" onClick={addProject} title="Add a project folder" aria-label="Add project">+</button>
         </span>
       </div>
@@ -99,13 +105,21 @@ export default function Sidebar() {
       {notice && <div className="ide-notice" role="status">{notice}</div>}
       {groups.length === 0 && <div className="ide-empty">Add a project folder to start a session.</div>}
       {groups.map((g) => (
-        <section key={g.group?.id ?? 'ungrouped'} className="ide-group">
-          {g.group && <div className="ide-group-name" data-gradient={g.group.gradient}>{g.group.name}</div>}
+        <section key={g.home ? 'home' : g.group?.id ?? 'ungrouped'} className="ide-group" data-home={g.home ? '' : undefined}>
+          {g.group && (
+            <div className="ide-group-head" onContextMenu={(e) => { e.preventDefault(); setGroupMenu({ x: e.clientX, y: e.clientY, group: g.group! }) }}>
+              <span className="ide-group-bar" style={{ background: gradientCss(g.group.gradient) }} aria-hidden />
+              <span className="ide-group-name">{g.group.name}</span>
+              <button type="button" className="ide-icon-btn" onClick={(e) => setGroupMenu({ x: e.clientX, y: e.clientY, group: g.group! })} title="Group actions" aria-label={`Actions for group ${g.group.name}`}>⋯</button>
+            </div>
+          )}
           {g.projects.map(({ project, sessions, tasks, worktrees }) => (
             <div key={project.id} className="ide-project">
               <div className="ide-project-row" onContextMenu={(e) => openMenu(e, project)}>
-                <span className="ide-project-dot" style={{ background: project.color }} />
-                <span className="ide-project-name" title={project.path}>{project.name}</span>
+                {project.badge
+                  ? <span className="ide-project-badge" style={{ background: project.color }} aria-hidden>{project.badge}</span>
+                  : <span className="ide-project-dot" style={{ background: project.color }} />}
+                <span className="ide-project-name" title={project.path}>{project.id === HOME_ID ? '⌂ ' : ''}{project.name}</span>
                 <button type="button" className="ide-icon-btn" onClick={(e) => openMenu(e, project)} title="Project actions" aria-label={`Actions for ${project.name}`}>⋯</button>
                 <button type="button" className="ide-icon-btn" onClick={() => setNewFor(project)} title="New session" aria-label={`New session in ${project.name}`}>+</button>
               </div>
@@ -165,17 +179,40 @@ export default function Sidebar() {
             <button type="button" role="menuitem" onClick={menuPick(() => setNewFor(menu.project))}>New session…</button>
             <button type="button" role="menuitem" onClick={menuPick(() => void newTerminal(menu.project))}>New terminal</button>
             <button type="button" role="menuitem" onClick={menuPick(() => useIdeStore.getState().setNewTaskFor(menu.project.id))}>New Task…</button>
+            <button type="button" role="menuitem" onClick={menuPick(() => setEditProject(menu.project))}>{menu.project.id === HOME_ID ? 'Colour and badge…' : 'Edit project…'}</button>
+            {!menu.project.parentProjectId && menu.project.id !== HOME_ID && !menu.project.groupId && (
+              <button type="button" role="menuitem" onClick={menuPick(() => setGroupDialog({ addProjectId: menu.project.id }))}>Add to a new group…</button>
+            )}
             <hr />
-            {menu.project.parentProjectId
+            {menu.project.id === HOME_ID ? null : menu.project.parentProjectId
               ? <button type="button" role="menuitem" data-danger="" onClick={menuPick(() => void removeWorktree(menu.project))}>Delete worktree…</button>
               : <>
                   <button type="button" role="menuitem" onClick={menuPick(() => setWorktreeFor(menu.project))}>New Worktree…</button>
                   <button type="button" role="menuitem" onClick={menuPick(() => setScriptsFor(menu.project))}>Setup and cleanup…</button>
                   <button type="button" role="menuitem" onClick={menuPick(() => void ideRequest('ide_worktrees_sync', { projectId: menu.project.id }).catch((e) => setError((e as Error).message)))}>Sync worktrees</button>
+                  <hr />
+                  <button type="button" role="menuitem" data-danger="" onClick={menuPick(() => {
+                    const p = menu.project
+                    if (window.confirm(`Remove “${p.name}” from Yuri IDE?\n\nIts sessions stop and leave the sidebar. The folder and its files are not touched.`)) void ideRequest('ide_projects_remove', { id: p.id }).catch((e) => setError((e as Error).message))
+                  })}>Remove project…</button>
                 </>}
           </div>
         </div>
       )}
+      {groupMenu && (
+        <div className="ide-dialog-backdrop ide-menu-backdrop" onMouseDown={() => setGroupMenu(null)}>
+          <div className="ide-menu" role="menu" style={{ left: groupMenu.x, top: groupMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
+            <button type="button" role="menuitem" onClick={() => { setGroupDialog({ group: groupMenu.group }); setGroupMenu(null) }}>Rename or recolour…</button>
+            <hr />
+            <button type="button" role="menuitem" data-danger="" onClick={() => {
+              const g = groupMenu.group; setGroupMenu(null)
+              if (window.confirm(`Delete the group “${g.name}”?\n\nIts projects stay, ungrouped.`)) void ideRequest('ide_groups_remove', { id: g.id }).catch((e) => setError((e as Error).message))
+            }}>Delete group…</button>
+          </div>
+        </div>
+      )}
+      {editProject && <EditProjectDialog project={editProject} onClose={() => setEditProject(null)} />}
+      {groupDialog && <GroupDialog {...groupDialog} onClose={() => setGroupDialog(null)} />}
       {worktreeFor && <CreateWorktreeDialog project={worktreeFor} onClose={() => setWorktreeFor(null)} onCreated={worktreeMade} />}
       {scriptsFor && <ProjectScriptsDialog project={scriptsFor} onClose={() => setScriptsFor(null)} />}
       {newFor && <NewSessionDialog project={newFor} onClose={() => setNewFor(null)} onCreated={(s) => { setNewFor(null); setActive(s.id) }} />}

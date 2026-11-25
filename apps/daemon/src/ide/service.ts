@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatItem, IdeAdapterId, IdeHistoryEntry, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
+import { cleanProjectPatch } from './project-patch';
 import { appendClaudeTitle, claudeTranscriptPath, listClaudeHistory, readClaudeTitle } from './history';
 import { idleSessionsToArchive } from './archive';
 import { claudeUsage, limitsFromSdk, opencodeMessagesUsage, type ClaudeUsage, type UsageLimits, opencodeLimitsFrom } from './usage';
@@ -33,6 +34,9 @@ export class IdeError extends Error {
 }
 
 export interface IdeStreamsLike { push(sessionId: string, kind: 'pty' | 'chat', data: unknown): void }
+
+/** The Home project's fixed id (the home folder, listed first, never removed). */
+export const HOME_PROJECT_ID = 'home';
 
 const COLORS = ['#dd8a6a', '#8fb996', '#7aa6d6', '#c9a0dc', '#e0c36a', '#6ac2c2', '#d68a9e', '#a3a3a3'];
 
@@ -108,9 +112,17 @@ export class IdeService {
     this.changed();
     return project;
   }
-  updateProject(id: string, patch: Parameters<IdeStore['updateProject']>[1]): void { this.d.store.updateProject(id, patch); this.changed(); }
+  /** A UI edit: only the fields `cleanProjectPatch` allows (never the path); a group must exist. */
+  updateProject(id: string, patch: unknown): void {
+    if (!this.state().projects.some((p) => p.id === id)) throw new IdeError('not_found', 'Project not found');
+    const clean = cleanProjectPatch(patch, id === HOME_PROJECT_ID);
+    if (clean.groupId && !this.state().groups.some((g) => g.id === clean.groupId)) throw new IdeError('not_found', 'Group not found');
+    this.d.store.updateProject(id, clean);
+    this.changed();
+  }
   /** Unregisters a project; a worktree project also has its git worktree removed (cleanup script first). */
   async removeProject(id: string): Promise<void> {
+    if (id === HOME_PROJECT_ID) throw new IdeError('bad_request', "Home can't be removed");
     const p = this.state().projects.find((x) => x.id === id);
     if (p?.parentProjectId) { await this.removeWorktreeProject(id, false); return; }
     await this.forgetProjectLive(id);

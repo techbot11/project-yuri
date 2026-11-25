@@ -92,6 +92,20 @@ export class IdeStore {
       project.worktreeBranch, project.packageManager, project.worktreeSetup, project.worktreeCleanup, project.order, project.createdAt);
     return project;
   }
+  /**
+   * The Home project (fixed id `home`): the user's home folder, listed first, never removed. Kept in step with
+   * the home folder; the user's colour and badge survive.
+   */
+  ensureHomeProject(home: string): void {
+    const row = this.db.prepare("SELECT path, name FROM ide_projects WHERE id = 'home'").get() as Row | undefined;
+    if (!row) {
+      this.db.prepare(`INSERT INTO ide_projects (id, name, path, color, group_id, badge, parent_project_id, worktree_branch,
+        package_manager, worktree_setup, worktree_cleanup, ord, created_at) VALUES ('home','Home',?,'#94a3b8',NULL,NULL,NULL,NULL,NULL,NULL,NULL,
+        (SELECT COALESCE(MIN(ord) - 1, -1) FROM ide_projects), ?)`).run(home, Date.now());
+    } else if (row.path !== home || row.name !== 'Home') {
+      this.db.prepare("UPDATE ide_projects SET path = ?, name = 'Home', group_id = NULL, parent_project_id = NULL WHERE id = 'home'").run(home);
+    }
+  }
   updateProject(id: string, patch: Partial<Omit<IdeProject, 'id' | 'order' | 'createdAt'>>): void { this.update('ide_projects', id, patch, PROJECT_COLS); }
   removeProject(id: string): void {
     this.db.transaction(() => {

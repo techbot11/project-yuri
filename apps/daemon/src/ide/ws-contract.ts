@@ -34,6 +34,7 @@ import { TEAM_TYPES, teamRequest } from './team-contract';
 import { EXTRAS_TYPES, extrasRequest } from './extras-contract';
 import { cleanEffort } from './agents/claude-chat';
 import { importReferenceState } from './import';
+import { cleanGroupPatch } from './project-patch';
 import { IdeError, type IdeService } from './service';
 
 export const IDE_TYPES: ReadonlySet<string> = new Set([
@@ -90,6 +91,8 @@ export class IdeStreams {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+/** A reorder's id list: strings only, at most 2,000. */
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 2000) : []);
 
 /** Handles one IDE message. False for every other type, so handleMessage falls through. */
 /** The Phase 5 app settings are checked before they are stored: booleans, zoom 0.5–2, short shortcut strings. */
@@ -136,17 +139,17 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
   switch (type) {
     case 'ide_get_state': run(() => ({ state: svc.state(), status: svc.statuses() })); break;
     case 'ide_projects_add': run(() => svc.addProject(str(payload.path), str(payload.name) || undefined)); break;
-    case 'ide_projects_update': run(() => svc.updateProject(str(payload.id), payload.patch ?? {})); break;
+    case 'ide_projects_update': run(() => svc.updateProject(str(payload.id), payload.patch)); break;
     case 'ide_projects_remove': run(() => svc.removeProject(str(payload.id))); break;
-    case 'ide_projects_reorder': run(() => { store.reorderProjects(payload.ids ?? []); svc.changed(); }); break;
-    case 'ide_groups_create': run(() => { const g = store.addGroup({ name: str(payload.name) || 'Group', gradient: str(payload.gradient) || 'ember' }); svc.changed(); return g; }); break;
-    case 'ide_groups_update': run(() => { store.updateGroup(str(payload.id), payload.patch ?? {}); svc.changed(); }); break;
+    case 'ide_projects_reorder': run(() => { store.reorderProjects(ids(payload.ids)); svc.changed(); }); break;
+    case 'ide_groups_create': run(() => { const c = cleanGroupPatch({ name: payload.name, gradient: payload.gradient }); const g = store.addGroup({ name: c.name ?? 'Group', gradient: c.gradient ?? 'ember' }); svc.changed(); return g; }); break;
+    case 'ide_groups_update': run(() => { store.updateGroup(str(payload.id), cleanGroupPatch(payload.patch)); svc.changed(); }); break;
     case 'ide_groups_remove': run(() => { store.removeGroup(str(payload.id)); svc.changed(); }); break;
-    case 'ide_groups_reorder': run(() => { store.reorderGroups(payload.ids ?? []); svc.changed(); }); break;
+    case 'ide_groups_reorder': run(() => { store.reorderGroups(ids(payload.ids)); svc.changed(); }); break;
     case 'ide_sessions_create': run(() => svc.startSession({ projectId: str(payload.projectId), adapterId: payload.adapterId, view: payload.view, name: str(payload.name) || undefined })); break;
     case 'ide_sessions_rename': run(() => { if (!svc.session(str(payload.id))) throw new IdeError('not_found', 'Session not found'); svc.renameSession(str(payload.id), str(payload.name)); }); break;
     case 'ide_sessions_remove': run(() => svc.removeSession(str(payload.id))); break;
-    case 'ide_sessions_reorder': run(() => { store.reorderSessions(str(payload.projectId), payload.ids ?? []); svc.changed(); }); break;
+    case 'ide_sessions_reorder': run(() => { store.reorderSessions(str(payload.projectId), ids(payload.ids)); svc.changed(); }); break;
     case 'ide_sessions_set_pinned': run(() => { store.updateSession(str(payload.id), { pinned: !!payload.pinned }); svc.changed(); }); break;
     case 'ide_sessions_archive': run(async () => { await svc.stopSession(str(payload.id)); store.archiveSession(str(payload.id), Date.now()); svc.changed(); }); break;
     case 'ide_sessions_unarchive': run(() => { store.unarchiveSession(str(payload.id)); svc.changed(); }); break;

@@ -91,8 +91,10 @@ export async function startIde(d: {
     adapters.register(opencodeAdapter());
     adapters.register(plainAdapter);
 
+    const ideStore = new IdeStore(d.db);
+    ideStore.ensureHomeProject(os.homedir());
     service = new IdeService({
-      store: new IdeStore(d.db), host, opencode, adapters, broadcast: d.broadcast,
+      store: ideStore, host, opencode, adapters, broadcast: d.broadcast,
       exists: (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } },
       pluginDir, claudePath: () => findExecutable('claude') ?? 'claude', eventsPath: paths.eventsFile,
       onOpencodeOwned: d.onOpencodeOwned,
