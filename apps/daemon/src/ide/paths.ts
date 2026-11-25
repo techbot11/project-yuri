@@ -9,7 +9,7 @@ import path from 'node:path';
 
 export const IDE_DIR = path.join(os.homedir(), '.yuri', 'ide');
 
-export function idePaths(home: string = os.homedir()): { dir: string; hostSock: string; controlSock: string; hostJson: string; eventsFile: string; lspDir: string; tasksDir: string } {
+export function idePaths(home: string = os.homedir()): { dir: string; hostSock: string; controlSock: string; hostJson: string; eventsFile: string; lspDir: string; tasksDir: string; trashRoots: string } {
   const dir = path.join(home, '.yuri', 'ide');
   return {
     dir,
@@ -19,6 +19,7 @@ export function idePaths(home: string = os.homedir()): { dir: string; hostSock: 
     eventsFile: path.join(dir, 'claude-events.jsonl'),
     lspDir: path.join(dir, 'lsp'),
     tasksDir: path.join(dir, 'tasks'),
+    trashRoots: path.join(dir, 'trash-roots.json'),   // main's ide-trash allow-list (trash-roots.ts)
   };
 }
 

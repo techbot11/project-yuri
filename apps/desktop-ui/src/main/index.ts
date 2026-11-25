@@ -11,7 +11,7 @@ import { randomBytes } from 'crypto'
 import { readDaemonPort, readDaemonToken, readSetupState } from './setup-state'
 import { shouldCycle } from './unfreeze'
 import { createDockSync } from './dock-presence'
-import { isTrashable } from './ide-trash'
+import { isTrashable, readTrashRoots } from './ide-trash'
 import { existsSync, readFileSync } from 'fs'
 import { allowedMemoryRoots, canOpenMemoryPath, isSafeExternalUrl } from './memory-paths'
 import { resolveShowcasePath } from './showcase-paths'
@@ -931,9 +931,10 @@ app.whenReady().then(async () => {
       const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
       return r.canceled ? [] : r.filePaths
     })
-    // The daemon checked this path is inside a registered project and not the project itself.
+    // The daemon checked this path is inside a registered project; main checks again against the daemon's
+    // own allow-list file (a compromised renderer cannot widen it).
     ipcMain.handle('ide-trash', async (_e, p: unknown) => {
-      if (!isTrashable(p, homedir())) return { ok: false, error: 'Refusing to move that to the Trash' }
+      if (!isTrashable(p, homedir(), readTrashRoots(join(homedir(), '.yuri', 'ide', 'trash-roots.json')))) return { ok: false, error: 'Refusing to move that to the Trash' }
       try { await shell.trashItem(p); return { ok: true } } catch (err) { return { ok: false, error: (err as Error).message } }
     })
     ipcMain.handle('ide-reveal', (_e, p: unknown) => { if (typeof p === 'string' && p.startsWith('/')) shell.showItemInFolder(p) })

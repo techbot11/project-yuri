@@ -6,6 +6,7 @@
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { OpenCode } from '@opencode/client';
 import { connectClientMcp } from '@opencode/client/mcp';
@@ -25,6 +26,7 @@ import { IdeEditor } from './editor';
 import { ensureHost } from './host-runtime';
 import { idePaths } from './paths';
 import { IdeService } from './service';
+import { trashRootsFor, writeTrashRoots } from './trash-roots';
 
 const firstExisting = (cands: string[]): string | null => cands.find((c) => fs.existsSync(c)) ?? null;
 // The bundle is CJS (__dirname = dist); under `tsx` in dev the source runs as ESM with no __dirname,
@@ -96,7 +98,9 @@ export async function startIde(d: {
       onOpencodeOwned: d.onOpencodeOwned,
       control: { proxy: controlProxy, sock: paths.controlSock, promptsDir: path.join(paths.tasksDir, 'prompts') },
       ...(d.notify ? { notify: d.notify } : {}),
+      onState: (st) => { writeTrashRoots(paths.trashRoots, trashRootsFor(st.projects, os.homedir())); },
     });
+    try { writeTrashRoots(paths.trashRoots, trashRootsFor(service.state().projects, os.homedir())); } catch (e) { d.log(`ide: trash list not written: ${(e as Error).message}`); }
     // Team mode: the coordination log streams each message to every window as it is written.
     const team = new TeamOrchestrator({ svc: service, log: new TaskLog(paths.tasksDir, (message) => d.broadcast({ type: 'ide_task_message', message })) });
     service.team = team;

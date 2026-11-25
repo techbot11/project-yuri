@@ -73,6 +73,8 @@ export class IdeService {
     control?: { proxy: ControlProxy; sock: string; promptsDir: string };
     /** A desktop notification through the primary window; false when no window could show it. */
     notify?(title: string, body: string): boolean;
+    /** Every IDE state change, after the debounce (boot writes main's trash allow-list from it). */
+    onState?(state: IdeState): void;
   }) {
     this.approvals = new IdeApprovals({
       broadcast: (m) => d.broadcast(m),
@@ -601,7 +603,12 @@ export class IdeService {
   /** Debounced full-state broadcast. */
   changed(): void {
     if (this.stateTimer) return;
-    this.stateTimer = setTimeout(() => { this.stateTimer = null; this.d.broadcast({ type: 'ide_state', state: this.state(), status: this.statuses() }); }, 250);
+    this.stateTimer = setTimeout(() => {
+      this.stateTimer = null;
+      const state = this.state();
+      this.d.broadcast({ type: 'ide_state', state, status: this.statuses() });
+      try { this.d.onState?.(state); } catch { /* the trash list is best effort; main fails closed without it */ }
+    }, 250);
     this.stateTimer.unref?.();
   }
 
