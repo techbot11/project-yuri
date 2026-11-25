@@ -72,3 +72,46 @@ export interface IdeFileVersions { original: string | null; modified: string | n
 
 export type IdeLspState = 'idle' | 'installing' | 'starting' | 'ready' | 'unavailable' | 'error';
 export interface IdeLspStatus { projectId: string; languageId: string; state: IdeLspState; detail?: string }
+
+// ── Phase 3: git, worktrees, pull requests, terminals ──
+
+export interface IdeGitOpResult { ok: boolean; output: string }
+export interface IdeGitBranches { current: string | null; local: string[]; remote: string[] }
+export interface IdeGitRef { name: string; kind: 'head' | 'branch' | 'remote' | 'tag' }
+export interface IdeGitCommit {
+  hash: string; shortHash: string; author: string; email: string; ts: number; subject: string; parents: string[]; refs: IdeGitRef[];
+}
+export interface IdeGitGraph { commits: IdeGitCommit[]; hasMore: boolean }
+export interface IdeCommitFile { status: string; path: string; oldPath?: string }
+export interface IdeStashEntry { ref: string; index: number; branch: string | null; subject: string; ts: number }
+
+export interface IdeWorktree { path: string; branch: string | null; head: string | null; isMain: boolean; isLocked: boolean; isPrunable: boolean }
+export interface IdeWorktreeSuggestion { path: string; branch: string; baseBranch: string | null; unavailableBranches: string[] }
+
+export type IdePrState = 'open' | 'draft' | 'merged' | 'closed';
+export type IdePrChecks = 'passing' | 'failing' | 'pending' | 'none';
+export interface IdePrCheck { name: string; status: 'passing' | 'failing' | 'pending' | 'skipped'; url: string | null }
+export interface IdePrSummary { number: number; title: string; url: string; state: IdePrState; checks: IdePrChecks; headRefName: string; baseRefName: string }
+export interface IdePrComment { id: string; author: string; body: string; createdAt: string; url: string | null }
+export interface IdePrThread {
+  id: string; path: string; line: number | null; side: 'left' | 'right'; resolved: boolean; outdated: boolean;
+  canResolve: boolean; canReply: boolean; diffHunk: string; comments: IdePrComment[];
+}
+export interface IdePrReview { id: string; author: string; state: 'approved' | 'changes-requested' | 'commented' | 'dismissed' | 'pending'; body: string; submittedAt: string }
+export type IdePrMergeMethod = 'squash' | 'merge' | 'rebase';
+export type IdePrDetail = IdePrSummary & {
+  body: string; author: string; createdAt: string; updatedAt: string; additions: number; deletions: number;
+  reviewDecision: 'approved' | 'changes-requested' | 'review-required' | null; reviewers: string[]; labels: string[];
+  checkList: IdePrCheck[]; comments: IdePrComment[]; reviews: IdePrReview[]; threads: IdePrThread[];
+  files: { path: string; additions: number; deletions: number }[]; headOid: string; diff: { base: string; head: string } | null;
+  mergeMethods: IdePrMergeMethod[]; mergeBlockReason: string | null; viewerIsAuthor: boolean;
+};
+export type IdeActionResult = { ok: true } | { ok: false; error: string };
+
+export interface IdeTerminal { id: string; projectId: string; name: string; cwd: string; command: string | null; scriptName: string | null; createdAt: number }
+export interface IdeScript { name: string; command: string }
+export interface IdeProjectScripts {
+  kind: 'nodejs' | 'go' | 'java'; scripts: IdeScript[]; install: { label: string; command: string }; clean: { label: string; command: string };
+  packageManager?: 'npm' | 'pnpm' | 'yarn' | 'bun'; detectedPackageManager?: 'npm' | 'pnpm' | 'yarn' | 'bun';
+  runtime?: { label: string; detail?: string; missing?: boolean };
+}
