@@ -1122,6 +1122,11 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
     isQuitting = true
     destroyNotchWindow()
+    // Yuri IDE's session host outlives daemon restarts on purpose; quitting the app ends it.
+    try {
+        const rec = JSON.parse(readFileSync(join(homedir(), '.yuri', 'ide', 'host.json'), 'utf8')) as { pid?: number }
+        if (typeof rec.pid === 'number' && rec.pid > 0) process.kill(rec.pid, 'SIGTERM')
+    } catch { /* no host running */ }
 
     if (daemonProcess) {
         daemonProcess.kill()

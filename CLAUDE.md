@@ -142,6 +142,9 @@ Quick local typecheck of one app without turbo overhead:
 | Agent actions (`ActionBroker`: propose/confirm/expire), voice tools for them, agent→user questions, per-agent endpoint tokens, `AgentPlugins` (owns the one broker/floor/queue; all `agent_*` handlers) | `apps/daemon/src/notch/{actions,voice-actions,agent-asks,agent-tokens,agent-plugins}.ts` |
 | Notch session pane (pure models, composer/confirm strip, Files/History tabs) and Recent tab | `apps/desktop-ui/src/renderer/notch/{session-panel,session-view,session-files,recent}.ts`, `NotchSessionPane.tsx`, `NotchRecent.tsx` |
 | Standalone Agent Notch skeleton (own Electron main running `WatchEngine`, reuses the renderer notch UI via `@yuri-ui` alias; no daemon/voice; `pnpm --filter @yuri/notch dev:standalone`; NEVER run alongside Yuri's notch watch — both bind `hook.sock`; not in `pnpm package`) | `apps/notch/` |
+| Yuri IDE, daemon side: store (`packages/memory-engine/src/ide-store.ts`, tables `ide_*`), service, WS contract, approvals (`ide-`), opencode on the USER's service, notch rows, import, boot | `apps/daemon/src/ide/{service,ws-contract,approvals,boot,rows,import,env,paths}.ts`, `ide/agents/{core,claude-launcher,claude-chat,opencode}.ts`; types `packages/shared-types/src/ide.ts` |
+| Yuri IDE session host: a DETACHED process (`dist/yuri-ide-host.cjs`) owning every PTY (node-pty) and Claude chat (Agent SDK) so sessions survive daemon restarts; 0600 socket `~/.yuri/ide/host.sock`; reused only when `ping` reports the daemon's bundle hash; the daemon never stops it, Electron main does on quit | `apps/daemon/src/ide/host/*`, `ide/{host-runtime,host-client}.ts`; hook plugin `apps/daemon/resources/yuri-ide-events/` (bridge is `.cjs`) |
+| Yuri IDE renderer: whole-window mode (`stores/mode.ts`, ⌘⇧Y), shell + corner avatar, sidebar, session pane, chat, terminal; types mirrored in `lib/ide-types.ts` | `apps/desktop-ui/src/renderer/components/ide/*`, `stores/{ide,mode}.ts`, `lib/ide-{messages,types,sidebar,chat,avatar}.ts`, `styles/ide.css`; manual walk `docs/TESTING-yuri-ide.md` |
 
 A config field touched in the UI generally flows: **renderer store → `sendRawJSON({type:'update_*'})`
 → daemon handler → `saveConfig()` → `~/.yuri/config.json`**, and back via an `*_config` /
@@ -293,6 +296,15 @@ card's job id; a `yuri-conn-` card with neither, and the deliberate-yes kinds `r
 Reject all N sit BELOW the list, answer `once` each (never `always`) and only the ids in view when enabled
 (`lib/bulk-gate.ts`: list fits or was scrolled to its end; 750 ms off after a row joins). The daemon sends one
 `notify` and at most one spoken note per group per 3 s burst; the `permission_request` cards still go out at once.
+
+**Yuri IDE messages** (`apps/daemon/src/ide/ws-contract.ts`, renderer `lib/ide-messages.ts`; spec
+`docs/superpowers/specs/2026-11-24-yuri-ide-design.md`). UI → daemon `ide_*` requests carry `requestId` and are answered
+`ide_result {requestId, ok, error?, code?, data?}` to the ASKING socket only. Daemon → UI: `ide_state {state, status}`
+(broadcast, debounced 250 ms, join snapshot), `ide_status`, `ide_chat_queue`, `ide_approval` / `ide_approval_resolved`,
+`ide_opencode {available}`, `ide_session_exit`, and — to sockets that sent `ide_subscribe {sessionId}` only, batched 16 ms —
+`ide_pty {sessionId, data}` and `ide_chat {sessionId, items}`. `ide_pty_input` / `ide_pty_resize` are never queued in the
+outbox. IDE tool approvals ride the shared channel with ids `ide-…` (`who` = session name); `handlePermissionReply`
+order is `aw-` → `ide-` → `yuri-` → brain. Questions, plans and forms stay in the IDE (`ide_approval` only). No timeout.
 
 **Activity paging messages** (`activity-page.ts`, `stores/activity.ts`). UI → daemon: `get_activity_page`
 (`{request: {before?: {ts, id}, kinds?, statuses?, query?, limit?, seq}}`). Daemon → UI, ASKING window only:

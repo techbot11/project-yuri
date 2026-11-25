@@ -27,3 +27,14 @@ Fallback order: `console-nvidia/nvidia/nemotron-3-ultra-550b-a55b` → an openco
 | 10 Host runtime, client, service, WS contract | Claude | — | done | see git log | 7 tests + a live smoke (real host, plain terminal, output streamed). Fixed: `__dirname` undefined under tsx (dev). |
 | 13 Renderer IDE store + socket | Claude | — | done | see git log | 7 tests; renderer mirrors IDE types. |
 | 12 Mode switch, IDE frame, corner avatar | antigravity-sonnet → Claude | 1 run | done (taken over by Claude) | see git log | 2 tests; 789 renderer tests pass. |
+| 14 Sidebar, projects, new-session dialog, Electron pickers | Claude | — | done | see git log | 4 tests. Trash IPC deferred to the Phase 2 file tree. |
+| 15–16 Chat view, terminal view, session pane | Claude | — | done | one commit | 5 tests. Markdown: raw HTML escaped by marked, then DOMPurify. Tabbed panes (dockview) and xterm search/links addons deferred to Phase 2. |
+| 17 Import projects from a file | Claude | — | done | see git log | 5 tests, synthetic fixture. |
+| 11 IDE sessions in the notch + awareness | Claude | — | done | see git log | 3 tests; notch suite green. |
+| 18 Verification, quit hook, docs | Claude | — | done | see git log | Full workspace: typecheck 23/23, tests 27+209+412+3054+798 pass (25 opt-in live skipped), build 13/13, name gate clean. NOT done: the manual app walk (docs/TESTING-yuri-ide.md) and the packaged-app walk. |
+
+## Summary (2026-11-25, ~11:50)
+
+Phase 1 is code-complete and green on every automated check. opencode delegation did not deliver: three free/cheap
+models each wrote little or nothing in 10+ minutes, so Claude implemented Tasks 1–18 directly. Before trying opencode
+again, test one tiny task end to end (a 10-line change) to separate a model problem from a run-setup problem.
