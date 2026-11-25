@@ -24,5 +24,8 @@ export function sidebarModel(state: IdeState, status: Record<string, IdeSessionS
 }
 
 /** The main process's native helpers (preload `window.yuri.ide`); absent outside Electron. */
-type IdeBridge = { pickFolder?(): Promise<string | null>; pickFile?(): Promise<string | null>; reveal?(p: string): Promise<void> }
+type IdeBridge = {
+  pickFolder?(): Promise<string | null>; pickFile?(): Promise<string | null>; pickFiles?(): Promise<string[]>; reveal?(p: string): Promise<void>
+  trash?(p: string): Promise<{ ok: boolean; error?: string }>; pathForFile?(f: File): string
+}
 export const ideNative = (): IdeBridge => ((window as unknown as { yuri?: { ide?: IdeBridge } }).yuri?.ide ?? {})

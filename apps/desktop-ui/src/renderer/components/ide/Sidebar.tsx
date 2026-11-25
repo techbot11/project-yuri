@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useIdeStore } from '../../stores/ide'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
+import FilesView from './FilesView'
 import { ideRequest } from '../../lib/ide-messages'
 import { ideNative, sidebarModel, type Ring } from '../../lib/ide-sidebar'
 import type { IdeAdapterId, IdeProject, IdeSession, IdeView } from '../../lib/ide-types'
@@ -39,11 +40,22 @@ export default function Sidebar() {
     } catch (e) { setError((e as Error).message) }
   }
 
+  const tab = useIdeWorkspace((s) => s.sidebarTab)
+  const setTab = useIdeWorkspace((s) => s.setSidebarTab)
+  const tabs = (
+    <div className="ide-side-tabs" role="tablist">
+      {(['sessions', 'files'] as const).map((t) => (
+        <button key={t} type="button" role="tab" aria-selected={tab === t} data-on={tab === t ? '' : undefined} onClick={() => setTab(t)}>{t === 'sessions' ? 'Sessions' : 'Files'}</button>
+      ))}
+    </div>
+  )
+  if (tab === 'files') return <div className="ide-side">{tabs}<FilesView /></div>
   if (!state) return <div className="ide-empty">Connecting to Yuri…</div>
   const groups = sidebarModel(state, status, approvals)
 
   return (
     <div className="ide-side">
+      {tabs}
       <div className="ide-side-head">
         <span>Projects</span>
         <span>

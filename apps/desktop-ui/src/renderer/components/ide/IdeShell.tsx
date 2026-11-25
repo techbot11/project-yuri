@@ -7,6 +7,9 @@ import { setMicMutedShared } from '../../lib/mute'
 import { avatarCalm } from '../../lib/ide-avatar'
 import Avatar from '../shell/Avatar'
 import Sidebar from './Sidebar'
+import QuickOpen from './QuickOpen'
+import { useFocusProjectId } from './FilesView'
+import { useIdeWorkspace } from '../../stores/ideWorkspace'
 
 interface IdeShellProps {
   displayState: DisplayState
@@ -28,6 +31,20 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
   const session = useIdeStore((s) => s.state?.sessions.find((x) => x.id === activeId) ?? null)
   const workingCount = useIdeStore((s) => Object.values(s.status).filter((x) => x.working).length)
   const needs = useIdeStore((s) => s.approvals.length)
+  const focusProjectId = useFocusProjectId()
+  const [quickOpen, setQuickOpen] = useState<string | null>(null)
+
+  // ⌘P quick open, ⌘⇧F search in files (the reference's keys).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.ctrlKey) return
+      const k = e.key.toLowerCase()
+      if (k === 'p' && !e.shiftKey && focusProjectId) { e.preventDefault(); setQuickOpen(focusProjectId) }
+      else if (k === 'f' && e.shiftKey) { e.preventDefault(); useIdeWorkspace.getState().focusSearch() }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [focusProjectId])
 
   return (
     <div className="ide">
@@ -44,6 +61,7 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
         <span>{workingCount ? `${workingCount} working` : 'Idle'}</span>
         {needs ? <span className="ide-status-needs">{needs} waiting on you</span> : null}
       </footer>
+      {quickOpen && <QuickOpen projectId={quickOpen} onClose={() => setQuickOpen(null)} />}
       <IdeAvatar displayState={displayState} working={workingCount > 0} needsYou={needs > 0} onToggleConnection={onToggleConnection} onSendText={onSendText} />
     </div>
   )

@@ -13,6 +13,11 @@ export interface IdeWorkspaceState {
   /** The focused tab (the status bar and the Changes panel follow it). */
   active: PanelRef | null
   setActive(ref: PanelRef | null): void
+  /** The left column's view, and a counter that asks the files view to focus its search box (⌘⇧F). */
+  sidebarTab: 'sessions' | 'files'
+  setSidebarTab(tab: 'sessions' | 'files'): void
+  searchFocus: number
+  focusSearch(): void
 }
 
 let opener: ((req: OpenRequest) => void) | null = null
@@ -35,4 +40,8 @@ export const useIdeWorkspace = create<IdeWorkspaceState>((set) => ({
   open: (req) => { if (opener) opener(req); else pending = req },
   active: null,
   setActive: (active) => set({ active }),
+  sidebarTab: 'sessions',
+  setSidebarTab: (sidebarTab) => set({ sidebarTab }),
+  searchFocus: 0,
+  focusSearch: () => set((s) => ({ sidebarTab: 'files', searchFocus: s.searchFocus + 1 })),
 }))
