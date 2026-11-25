@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld('yuri', {
   getDaemonToken: (): string => ipcRenderer.sendSync('daemon-token'),
   /** OS thermal pressure: 'unknown' | 'nominal' | 'fair' | 'serious' | 'critical'. */
   getThermalState: (): Promise<string> => ipcRenderer.invoke('thermal-state'),
+  /** Yuri IDE: native pickers (null when cancelled) and Reveal in Finder. */
+  ide: {
+    pickFolder: (): Promise<string | null> => ipcRenderer.invoke('ide-pick-folder'),
+    pickFile: (): Promise<string | null> => ipcRenderer.invoke('ide-pick-file'),
+    reveal: (p: string): Promise<void> => ipcRenderer.invoke('ide-reveal', p),
+  },
   openFullDashboard: () => {
     ipcRenderer.send('open-full-dashboard')
   },

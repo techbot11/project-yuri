@@ -65,3 +65,40 @@
   background: transparent; border: 1px solid var(--line2); color: var(--mut); font-family: var(--mono); font-size: 11px;
 }
 .rail-ide:hover { color: var(--acc); border-color: var(--acc); }
+
+/* Sidebar: projects, groups, sessions. */
+.ide-side { display: flex; flex-direction: column; padding-bottom: 12px; }
+.ide-side-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+.ide-icon-btn { width: 22px; height: 22px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--mut); cursor: pointer; font-size: 15px; line-height: 1; }
+.ide-icon-btn:hover { color: var(--acc); border-color: var(--line2); }
+.ide-group { margin-top: 6px; }
+.ide-group-name { margin: 6px 12px 2px; font-size: 11px; color: var(--mut); padding-left: 8px; border-left: 2px solid var(--acc); }
+.ide-project { margin-top: 2px; }
+.ide-project-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 12px; }
+.ide-project-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.ide-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.ide-session { width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 28px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.ide-session:hover { background: var(--panel2); }
+.ide-session[data-active] { background: var(--panel2); box-shadow: inset 2px 0 0 var(--acc); }
+.ide-session-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-session-agent { font-size: 10px; color: var(--dim); font-family: var(--mono); }
+.ide-ring { width: 8px; height: 8px; border-radius: 50%; flex: none; border: 1.5px solid var(--dim); }
+.ide-ring[data-ring="working"] { border-color: var(--good); background: var(--good); animation: ide-pulse 1.4s ease-in-out infinite; }
+.ide-ring[data-ring="needs-you"] { border-color: var(--warn); background: var(--warn); }
+@keyframes ide-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .ide-ring[data-ring="working"] { animation: none; } }
+.ide-error { margin: 6px 12px; padding: 6px 8px; border-radius: 6px; font-size: 12px; color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.ide-hint { display: block; font-size: 11px; color: var(--dim); margin-left: 22px; }
+
+/* Dialogs. */
+.ide-dialog-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0, 0, 0, .45); }
+.ide-dialog { width: 380px; padding: 18px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 18px 48px rgba(0, 0, 0, .5); }
+.ide-dialog h3 { margin: 0; font-size: 15px; }
+.ide-choice { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.ide-choice legend { font-size: 11px; color: var(--mut); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+.ide-choice label { display: block; font-size: 13px; }
+.ide-choice label[data-disabled] { color: var(--dim); }
+.ide-choice input { margin-right: 8px; accent-color: var(--acc); }
+.ide-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--mut); }
+.ide-field input { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.ide-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }

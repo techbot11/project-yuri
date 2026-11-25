@@ -1,0 +1,117 @@
+import { useState } from 'react'
+import { useIdeStore } from '../../stores/ide'
+import { ideRequest } from '../../lib/ide-messages'
+import { ideNative, sidebarModel, type Ring } from '../../lib/ide-sidebar'
+import type { IdeAdapterId, IdeProject, IdeSession, IdeView } from '../../lib/ide-types'
+
+const AGENT_LABEL: Record<IdeAdapterId, string> = { claude: 'Claude Code', opencode: 'opencode', plain: 'Terminal' }
+
+/** Projects (in groups) and their agent sessions; the session clicked opens in the centre pane. */
+export default function Sidebar() {
+  const state = useIdeStore((s) => s.state)
+  const status = useIdeStore((s) => s.status)
+  const approvals = useIdeStore((s) => s.approvals)
+  const activeId = useIdeStore((s) => s.activeSessionId)
+  const setActive = useIdeStore((s) => s.setActiveSession)
+  const [newFor, setNewFor] = useState<IdeProject | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const addProject = async () => {
+    setError(null)
+    const path = await ideNative().pickFolder?.()
+    if (!path) return
+    try { await ideRequest('ide_projects_add', { path }) } catch (e) { setError((e as Error).message) }
+  }
+
+  if (!state) return <div className="ide-empty">Connecting to Yuri…</div>
+  const groups = sidebarModel(state, status, approvals)
+
+  return (
+    <div className="ide-side">
+      <div className="ide-side-head">
+        <span>Projects</span>
+        <button type="button" className="ide-icon-btn" onClick={addProject} title="Add a project folder" aria-label="Add project">+</button>
+      </div>
+      {error && <div className="ide-error" role="alert">{error}</div>}
+      {groups.length === 0 && <div className="ide-empty">Add a project folder to start a session.</div>}
+      {groups.map((g) => (
+        <section key={g.group?.id ?? 'ungrouped'} className="ide-group">
+          {g.group && <div className="ide-group-name" data-gradient={g.group.gradient}>{g.group.name}</div>}
+          {g.projects.map(({ project, sessions }) => (
+            <div key={project.id} className="ide-project">
+              <div className="ide-project-row">
+                <span className="ide-project-dot" style={{ background: project.color }} />
+                <span className="ide-project-name" title={project.path}>{project.name}</span>
+                <button type="button" className="ide-icon-btn" onClick={() => setNewFor(project)} title="New session" aria-label={`New session in ${project.name}`}>+</button>
+              </div>
+              {sessions.map(({ session, ring }) => (
+                <SessionRow key={session.id} session={session} ring={ring} active={session.id === activeId} onOpen={() => setActive(session.id)} />
+              ))}
+            </div>
+          ))}
+        </section>
+      ))}
+      {newFor && <NewSessionDialog project={newFor} onClose={() => setNewFor(null)} onCreated={(s) => { setNewFor(null); setActive(s.id) }} />}
+    </div>
+  )
+}
+
+function SessionRow({ session, ring, active, onOpen }: { session: IdeSession; ring: Ring; active: boolean; onOpen(): void }) {
+  return (
+    <button type="button" className="ide-session" data-active={active ? '' : undefined} onClick={onOpen} title={`${AGENT_LABEL[session.adapterId]} · ${session.view}`}>
+      <span className="ide-ring" data-ring={ring} aria-label={ring} />
+      <span className="ide-session-name">{session.pinned ? '★ ' : ''}{session.name}</span>
+      <span className="ide-session-agent">{AGENT_LABEL[session.adapterId]}</span>
+    </button>
+  )
+}
+
+function NewSessionDialog({ project, onClose, onCreated }: { project: IdeProject; onClose(): void; onCreated(s: IdeSession): void }) {
+  const opencodeAvailable = useIdeStore((s) => s.opencodeAvailable)
+  const defaultView = useIdeStore((s) => s.state?.settings.defaultView ?? 'chat')
+  const [agent, setAgent] = useState<IdeAdapterId>('claude')
+  const [view, setView] = useState<IdeView>(defaultView)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const create = async () => {
+    setBusy(true); setError(null)
+    try {
+      const s = await ideRequest<IdeSession>('ide_sessions_create', { projectId: project.id, adapterId: agent, view: agent === 'plain' ? 'terminal' : view, name })
+      onCreated(s)
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="ide-dialog-backdrop" onMouseDown={onClose}>
+      <form className="ide-dialog" onMouseDown={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void create() }}>
+        <h3>New session in {project.name}</h3>
+        <fieldset className="ide-choice">
+          <legend>Agent</legend>
+          {(['claude', 'opencode', 'plain'] as IdeAdapterId[]).map((a) => (
+            <label key={a} data-disabled={a === 'opencode' && !opencodeAvailable ? '' : undefined}>
+              <input type="radio" name="agent" checked={agent === a} disabled={a === 'opencode' && !opencodeAvailable} onChange={() => setAgent(a)} />
+              {AGENT_LABEL[a]}
+              {a === 'opencode' && !opencodeAvailable && <span className="ide-hint">Start opencode (`opencode serve --service`) to use it here</span>}
+            </label>
+          ))}
+        </fieldset>
+        {agent !== 'plain' && (
+          <fieldset className="ide-choice">
+            <legend>View</legend>
+            {(['chat', 'terminal'] as IdeView[]).map((v) => (
+              <label key={v}><input type="radio" name="view" checked={view === v} onChange={() => setView(v)} />{v === 'chat' ? 'Chat' : 'Terminal'}</label>
+            ))}
+          </fieldset>
+        )}
+        <label className="ide-field">Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Optional" /></label>
+        {error && <div className="ide-error" role="alert">{error}</div>}
+        <div className="ide-dialog-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn" disabled={busy}>{busy ? 'Starting…' : 'Start'}</button>
+        </div>
+      </form>
+    </div>
+  )
+}

@@ -6,6 +6,7 @@ import type { DisplayState } from '../../stores/connection'
 import { setMicMutedShared } from '../../lib/mute'
 import { avatarCalm } from '../../lib/ide-avatar'
 import Avatar from '../shell/Avatar'
+import Sidebar from './Sidebar'
 
 interface IdeShellProps {
   displayState: DisplayState
@@ -32,7 +33,7 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
         <button type="button" className="ide-back" onClick={() => setMode('yuri')} title="Back to Yuri (⌘⇧Y)">Yuri</button>
       </header>
       <div className="ide-body">
-        <aside className="ide-sidebar">{sidebar ?? <div className="ide-empty">No projects yet</div>}</aside>
+        <aside className="ide-sidebar">{sidebar ?? <Sidebar />}</aside>
         <main className="ide-main">{main ?? <div className="ide-empty">No session open</div>}</main>
         <aside className="ide-panel">{panel ?? <div className="ide-empty">Changes</div>}</aside>
       </div>

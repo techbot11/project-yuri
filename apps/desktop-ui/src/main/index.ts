@@ -907,6 +907,20 @@ app.whenReady().then(async () => {
      * launch. The file is the same source the daemon loads from.
      */
     ipcMain.handle('setup-state', () => readSetupState())
+    // Yuri IDE: native pickers and Finder. The renderer gets a path back only when the user chose one.
+    ipcMain.handle('ide-pick-folder', async (e) => {
+      const win = BrowserWindow.fromWebContents(e.sender)
+      const opts: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'] }
+      const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+      return r.canceled ? null : r.filePaths[0] ?? null
+    })
+    ipcMain.handle('ide-pick-file', async (e) => {
+      const win = BrowserWindow.fromWebContents(e.sender)
+      const opts: Electron.OpenDialogOptions = { properties: ['openFile', 'showHiddenFiles'] }
+      const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+      return r.canceled ? null : r.filePaths[0] ?? null
+    })
+    ipcMain.handle('ide-reveal', (_e, p: unknown) => { if (typeof p === 'string' && p.startsWith('/')) shell.showItemInFolder(p) })
     ipcMain.handle('main-window-focus-get', () => dashboardFocused())
     // macOS thermal pressure (NSProcessInfo.thermalState) for the Home "This Mac" card: Apple silicon
     // exposes no temperature without root, and the daemon runs as plain Node, so main answers this one.
