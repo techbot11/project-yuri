@@ -149,3 +149,9 @@ export interface IdeTaskGate {
 export type IdeTaskMessageKind = 'brief' | 'hire' | 'note' | 'question' | 'answer' | 'handoff' | 'progress' | 'result' | 'blocked'
   | 'dismiss' | 'gate-request' | 'gate-decision' | 'user';
 export interface IdeTaskMessage { id: string; taskId: string; kind: IdeTaskMessageKind; from?: string; to?: string; body: string; artifacts?: string[]; at: number }
+
+// ── history (Phase 5) ──
+export interface IdeHistoryEntry {
+  adapterId: 'claude' | 'opencode'; resumeId: string; title: string; firstAt: number; lastAt: number;
+  events: number; cwd: string | null; open: boolean;
+}

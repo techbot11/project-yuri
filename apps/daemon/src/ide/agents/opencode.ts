@@ -107,6 +107,21 @@ export class OpencodeIdeAdapter {
     return out;
   }
 
+  /** The user's top-level opencode sessions in a folder (or below it), newest first; Yuri's own are left out. */
+  async listSessions(o: { directory: string; search?: string; limit?: number }): Promise<{ id: string; title: string; directory: string; created: number; updated: number }[]> {
+    const c = await this.client();
+    const res: any = await c.session.list({ limit: o.limit ?? 200, order: 'desc', parentID: null, archived: false, ...(o.search ? { search: o.search } : {}) }).catch(() => null);
+    const root = o.directory.replace(/\/+$/, '');
+    const out: { id: string; title: string; directory: string; created: number; updated: number }[] = [];
+    for (const s of Array.isArray(res?.data) ? res.data : []) {
+      if (!isObj(s) || !SESSION_ID_RE.test(str(s.id)) || s.parentID || isObj(s.metadata?.yuri)) continue;
+      const dir = str(s.location?.directory ?? s.directory);
+      if (dir !== root && !dir.startsWith(`${root}/`)) continue;
+      out.push({ id: s.id, title: str(s.title), directory: dir, created: Number(s.time?.created) || 0, updated: Number(s.time?.updated ?? s.time?.created) || 0 });
+    }
+    return out;
+  }
+
   /** The opencode sessions the IDE owns (opencode id → IDE session id). */
   owns(map: ReadonlyMap<string, string>): void { this.owned = new Map(map); }
   ownedIds(): ReadonlySet<string> { return new Set(this.owned.keys()); }

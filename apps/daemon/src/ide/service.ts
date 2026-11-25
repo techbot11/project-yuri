@@ -6,7 +6,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ChatItem, IdeAdapterId, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
+import type { ChatItem, IdeAdapterId, IdeHistoryEntry, IdePermissionMode, IdeProject, IdeSession, IdeSessionStatus, IdeState, IdeTerminal, IdeView } from '@yuri/shared-types';
+import { claudeTranscriptPath, listClaudeHistory, readClaudeTitle } from './history';
 import type { IdeStore } from '@yuri/memory-engine';
 import type { ApprovalAnswer } from './agents/claude-chat';
 import { resolveUnixShell, type IdeAdapterRegistry, type RoleArgs } from './agents/core';
@@ -47,6 +48,9 @@ export class IdeService {
   /** Team mode (tasks, members, gates); set by boot. */
   team: TeamOrchestrator | null = null;
   private readonly exits = new Map<string, number | null>();
+  private readonly titleSeen = new Map<string, number>();
+  private titleTimer: NodeJS.Timeout | null = null;
+  private titleBusy = false;
 
   constructor(private readonly d: {
     store: IdeStore;
@@ -466,8 +470,82 @@ export class IdeService {
     await this.d.host.request('control.reply', { callId: e.callId, ...reply }).catch(() => {});
   }
 
+  // ── history and titles ──
+  /** A project's past Claude and opencode conversations, newest first; `open` when an IDE session already has it. */
+  async history(projectId: string, query?: string, home?: string): Promise<IdeHistoryEntry[]> {
+    const p = this.state().projects.find((x) => x.id === projectId);
+    if (!p) throw new IdeError('not_found', 'Project not found');
+    const openIds = new Set(this.state().sessions.filter((s) => s.resumeId).map((s) => `${s.adapterId}:${s.resumeId}`));
+    const claude = await listClaudeHistory(p.path, { ...(query ? { query } : {}), ...(home ? { home } : {}) });
+    const oc = (await this.d.opencode.listSessions?.({ directory: p.path, ...(query ? { search: query } : {}) }).catch(() => []) ?? [])
+      .map((s): IdeHistoryEntry => ({ adapterId: 'opencode', resumeId: s.id, title: s.title || '(untitled)', firstAt: s.created || s.updated, lastAt: s.updated, events: 0, cwd: s.directory, open: false }));
+    return [...claude, ...oc].map((e) => ({ ...e, open: openIds.has(`${e.adapterId}:${e.resumeId}`) })).sort((a, b) => b.lastAt - a.lastAt);
+  }
+
+  /** Resumes a past conversation: the IDE session that has it, else a new one on the same conversation. */
+  async resumeFromHistory(o: { projectId: string; adapterId: 'claude' | 'opencode'; resumeId: string; view?: IdeView; title?: string }): Promise<IdeSession> {
+    const p = this.state().projects.find((x) => x.id === o.projectId);
+    if (!p) throw new IdeError('not_found', 'Project not found');
+    const ok = o.adapterId === 'claude' ? /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o.resumeId) : /^ses_[A-Za-z0-9]+$/.test(o.resumeId);
+    if (!ok) throw new IdeError('bad_request', 'Not a conversation id');
+    const existing = this.state().sessions.find((s) => s.adapterId === o.adapterId && s.resumeId === o.resumeId);
+    if (existing) {
+      if (existing.archivedAt) { this.d.store.unarchiveSession(existing.id); this.changed(); }
+      await this.open(this.session(existing.id)!);
+      return this.session(existing.id)!;
+    }
+    const adapter = this.d.adapters.get(o.adapterId);
+    if (!adapter) throw new IdeError('adapter_unavailable', `${o.adapterId} is not available`);
+    const view: IdeView = adapter.features.chat ? (o.view ?? this.d.store.settings().defaultView) : 'terminal';
+    const s = this.d.store.addSession({ projectId: p.id, name: o.title?.trim().slice(0, 120) || 'Resumed session', cwd: p.path, adapterId: o.adapterId, view, resumeId: o.resumeId, extraArgs: null });
+    this.syncOpencodeOwned();
+    this.changed();
+    await this.open(s);
+    return s;
+  }
+
+  /** The transcript to move to the Trash for a past Claude conversation (main does the move, as for files). */
+  historyTrashTarget(projectId: string, resumeId: string, home?: string): string {
+    const p = this.state().projects.find((x) => x.id === projectId);
+    if (!p) throw new IdeError('not_found', 'Project not found');
+    if (this.state().sessions.some((s) => s.resumeId === resumeId && !s.archivedAt)) throw new IdeError('bad_request', 'That conversation is open in a session. Close the session first.');
+    const f = claudeTranscriptPath(p.path, resumeId, home);
+    if (!f) throw new IdeError('not_found', 'That conversation is gone');
+    return f;
+  }
+
+  /** Keeps the names of Claude sessions the user has not named in step with Claude's own titles. */
+  startTitleSync(intervalMs = 5_000, home?: string): void {
+    if (this.titleTimer) return;
+    this.titleTimer = setInterval(() => { void this.syncTitles(home); }, intervalMs);
+    this.titleTimer.unref?.();
+  }
+
+  async syncTitles(home?: string): Promise<void> {
+    if (this.titleBusy) return;
+    this.titleBusy = true;
+    try {
+      for (const s of this.state().sessions) {
+        if (s.adapterId !== 'claude' || !s.resumeId || s.archivedAt || s.nameSetByUser) continue;
+        const f = claudeTranscriptPath(s.cwd, s.resumeId, home);
+        if (!f) continue;
+        let mtime: number;
+        try { mtime = fs.statSync(f).mtimeMs; } catch { continue; }
+        if (this.titleSeen.get(s.id) === mtime) continue;
+        this.titleSeen.set(s.id, mtime);
+        const t = await readClaudeTitle(s.cwd, s.resumeId, home);
+        if (t && t.title !== s.name) { this.d.store.updateSession(s.id, { name: t.title, nameSetByUser: t.byUser }); this.changed(); }
+      }
+    } finally { this.titleBusy = false; }
+  }
+
   /** Daemon shutdown: no state broadcast may fire after the store closes. */
-  dispose(): void { if (this.stateTimer) clearTimeout(this.stateTimer); this.stateTimer = null; }
+  dispose(): void {
+    if (this.stateTimer) clearTimeout(this.stateTimer);
+    this.stateTimer = null;
+    if (this.titleTimer) clearInterval(this.titleTimer);
+    this.titleTimer = null;
+  }
 
   /** Debounced full-state broadcast. */
   changed(): void {

@@ -19,6 +19,7 @@
 //   + the editor's ide_fs_* / ide_symbols_* / ide_git_* / ide_lsp_* requests (editor-contract.ts)
 //   + git panel / worktrees / PRs / terminals / scripts (git-contract.ts); terminals stream through ide_subscribe like sessions
 //   + team tasks and the role library (team-contract.ts)
+//   + history, plans, usage, installed items and marketplaces (extras-contract.ts)
 // daemon → UI: ide_result {requestId, ok, error?, code?, data?} (asker) · ide_state {state, status} · ide_status
 //   ide_pty {sessionId, data} / ide_chat {sessionId, items} (subscribers) · ide_chat_queue · ide_approval
 //   ide_approval_resolved · ide_opencode {available} · ide_session_exit · ide_task_message {message} (team log, broadcast)
@@ -29,6 +30,7 @@ import type { ChatItem } from '@yuri/shared-types';
 import { EDITOR_TYPES, editorRequest } from './editor-contract';
 import { GIT_TYPES, gitRequest } from './git-contract';
 import { TEAM_TYPES, teamRequest } from './team-contract';
+import { EXTRAS_TYPES, extrasRequest } from './extras-contract';
 import { importReferenceState } from './import';
 import { IdeError, type IdeService } from './service';
 
@@ -40,7 +42,7 @@ export const IDE_TYPES: ReadonlySet<string> = new Set([
   'ide_subscribe', 'ide_unsubscribe', 'ide_pty_input', 'ide_pty_resize', 'ide_pty_submit',
   'ide_chat_send', 'ide_chat_queue', 'ide_chat_send_now', 'ide_chat_queue_remove', 'ide_chat_retract', 'ide_chat_interrupt',
   'ide_chat_models', 'ide_chat_set_permission_mode', 'ide_chat_set_model', 'ide_approval_respond', 'ide_settings_update',
-  'ide_import', ...EDITOR_TYPES, ...GIT_TYPES, ...TEAM_TYPES,
+  'ide_import', ...EDITOR_TYPES, ...GIT_TYPES, ...TEAM_TYPES, ...EXTRAS_TYPES,
 ]);
 
 const FLUSH_MS = 16;
@@ -110,6 +112,7 @@ export function handleIdeMessage(svc: IdeService, streams: IdeStreams, ws: unkno
 
   if (GIT_TYPES.has(type)) { run(() => gitRequest(svc, payload)); return true; }
   if (TEAM_TYPES.has(type)) { run(() => teamRequest(svc, payload)); return true; }
+  if (EXTRAS_TYPES.has(type)) { run(() => extrasRequest(svc, payload)); return true; }
 
   switch (type) {
     case 'ide_get_state': run(() => ({ state: svc.state(), status: svc.statuses() })); break;

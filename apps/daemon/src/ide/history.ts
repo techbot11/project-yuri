@@ -1,0 +1,125 @@
+// apps/daemon/src/ide/history.ts
+//
+// Past Claude Code conversations for a project, read straight from Claude's own transcripts
+// (~/.claude/projects/<folder slug>/<session id>.jsonl; read-only). A folder's slug is its path with every
+// character that is not a letter, digit or `-` turned into `-`; sessions started in a subfolder live under
+// a longer slug, so those are scanned too and kept only when their recorded cwd is inside the project.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import type { IdeHistoryEntry } from '@yuri/shared-types';
+
+const HEADER_LINES = 120;
+const SAFE_ID = /^[A-Za-z0-9_-]+$/;
+
+export const claudeProjectsDir = (home: string = os.homedir()): string => path.join(home, '.claude', 'projects');
+export const encodeProjectPath = (p: string): string => path.resolve(p).replace(/[^A-Za-z0-9-]/g, '-');
+
+const textOf = (content: unknown): string | null => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return null;
+  const parts = content.map((c) => (typeof c === 'string' ? c : c && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string' ? (c as { text: string }).text : '')).filter(Boolean);
+  return parts.join(' ').trim() || null;
+};
+
+/** A first user message as a one-line title: slash commands as `/name args`, Claude's own tags removed. */
+export function cleanSummary(raw: string): string | null {
+  const cmd = raw.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);
+  if (cmd) {
+    const args = raw.match(/<command-args>\s*([^<]*?)\s*<\/command-args>/)?.[1]?.trim();
+    return args ? `${cmd[1]} ${args}` : cmd[1]!;
+  }
+  return raw
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+    .replace(/<local-command-caveat>[\s\S]*?<\/local-command-caveat>/gi, '')
+    .replace(/<command-message>[\s\S]*?<\/command-message>/gi, '')
+    .replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() || null;
+}
+
+const oneLine = (t: string, max: number) => { const c = t.replace(/\s+/g, ' ').trim(); return c.length <= max ? c : `${c.slice(0, max - 1)}…`; };
+
+interface Scan { summary: string | null; aiTitle: string | null; customTitle: string | null; firstAt: number | null; cwd: string | null; events: number; matches: boolean }
+
+/** Reads a transcript's header (and, when searching, every line until a match). */
+function scanTranscript(file: string, query: string | null, full = false): Promise<Scan> {
+  return new Promise((resolve) => {
+    const out: Scan = { summary: null, aiTitle: null, customTitle: null, firstAt: null, cwd: null, events: 0, matches: query === null };
+    const stream = fs.createReadStream(file, { encoding: 'utf8' });
+    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    let done = false;
+    const finish = () => { if (done) return; done = true; rl.removeAllListeners(); stream.destroy(); resolve(out); };
+    rl.on('line', (line) => {
+      out.events += 1;
+      if (query !== null && !out.matches && line.toLowerCase().includes(query)) out.matches = true;
+      if (out.events <= HEADER_LINES || full) {
+        let p: any = null;
+        try { p = JSON.parse(line); } catch { /* torn line */ }
+        if (p && typeof p === 'object') {
+          if (out.firstAt === null && typeof p.timestamp === 'string') { const t = Date.parse(p.timestamp); if (!Number.isNaN(t)) out.firstAt = t; }
+          if (out.cwd === null && typeof p.cwd === 'string') out.cwd = p.cwd;
+          if (typeof p.aiTitle === 'string' && p.aiTitle.trim()) out.aiTitle = p.aiTitle.trim();
+          if (typeof p.customTitle === 'string' && p.customTitle.trim()) out.customTitle = p.customTitle.trim();
+          if (!out.summary && p.type === 'user') { const raw = textOf(p.message?.content); out.summary = raw ? cleanSummary(raw) : null; }
+        }
+      } else if (out.matches) finish();
+    });
+    rl.on('close', finish);
+    rl.on('error', finish);
+    stream.on('error', finish);
+  });
+}
+
+/** The project's slug folder and the slug folders of its subfolders (a sibling `app-2` matches too; its cwd filters it out). */
+function projectDirs(projectPath: string, home?: string): string[] {
+  const base = claudeProjectsDir(home);
+  const target = encodeProjectPath(projectPath);
+  let names: string[];
+  try { names = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return []; }
+  return names.filter((n) => n === target || (n.startsWith(target) && n[target.length] === '-')).map((n) => path.join(base, n));
+}
+
+const inside = (root: string, p: string) => { const r = path.resolve(root); const x = path.resolve(p); return x === r || x.startsWith(r + path.sep); };
+
+export async function listClaudeHistory(projectPath: string, o: { query?: string; home?: string } = {}): Promise<IdeHistoryEntry[]> {
+  const q = o.query?.trim().toLowerCase() || null;
+  const out: IdeHistoryEntry[] = [];
+  for (const dir of projectDirs(projectPath, o.home)) {
+    let files: string[];
+    try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')); } catch { continue; }
+    for (const f of files) {
+      const id = f.slice(0, -'.jsonl'.length);
+      if (!SAFE_ID.test(id)) continue;
+      const file = path.join(dir, f);
+      let mtime: number;
+      try { mtime = fs.statSync(file).mtimeMs; } catch { continue; }
+      const s = await scanTranscript(file, q);
+      if (!s.matches) continue;
+      if (s.cwd && !inside(projectPath, s.cwd)) continue;
+      const title = s.customTitle ?? s.aiTitle ?? s.summary ?? '';
+      out.push({ adapterId: 'claude', resumeId: id, title: oneLine(title || '(no user message yet)', 160), firstAt: s.firstAt ?? mtime, lastAt: mtime, events: s.events, cwd: s.cwd, open: false });
+    }
+  }
+  return out.sort((a, b) => b.lastAt - a.lastAt);
+}
+
+/** The transcript file of one of the project's Claude sessions, or null (unsafe ids never reach a path). */
+export function claudeTranscriptPath(projectPath: string, resumeId: string, home?: string): string | null {
+  if (!SAFE_ID.test(resumeId)) return null;
+  for (const dir of projectDirs(projectPath, home)) {
+    const f = path.join(dir, `${resumeId}.jsonl`);
+    if (fs.existsSync(f)) return f;
+  }
+  return null;
+}
+
+/** The title Claude gave a session (a title the user set with /rename wins), or null. */
+export async function readClaudeTitle(cwd: string, resumeId: string, home?: string): Promise<{ title: string; byUser: boolean } | null> {
+  const f = claudeTranscriptPath(cwd, resumeId, home);
+  if (!f) return null;
+  const s = await scanTranscript(f, null, true);
+  if (s.customTitle) return { title: oneLine(s.customTitle, 120), byUser: true };
+  if (s.aiTitle) return { title: oneLine(s.aiTitle, 120), byUser: false };
+  return null;
+}

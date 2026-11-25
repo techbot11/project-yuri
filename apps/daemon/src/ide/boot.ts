@@ -106,6 +106,7 @@ export async function startIde(d: {
       ideSessionFor: (id) => opencode.ideSessionFor(id), dispatcher: () => service?.control ?? null, log: d.log,
     });
     service.opencodeBridge = bridge;
+    service.startTitleSync();
     service.syncOpencode();
     const editor = new IdeEditor({
       root: (id) => service?.state().projects.find((p) => p.id === id)?.path ?? null,
