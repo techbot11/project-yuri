@@ -1,0 +1,58 @@
+/* Yuri IDE Phase 5 views: History, Plans, Usage, Extensions, Shortcuts, Settings. Yuri's tokens only (base.css). */
+
+.ide-x-dialog { width: min(820px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
+.ide-x-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ide-x-head h3 { margin-right: 6px; }
+.ide-x-head select, .ide-x-search, .ide-x-add input, .ide-x-dialog select {
+  font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px;
+}
+.ide-x-search { flex: 1; min-width: 180px; }
+.ide-x-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.ide-x-group { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.ide-x-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 12px; }
+.ide-x-row:hover { background: color-mix(in oklab, var(--panel2) 60%, transparent); }
+.ide-x-row .btn { padding: 2px 8px; font-size: 11px; }
+.ide-x-agent { flex: none; width: 82px; font-family: var(--mono); font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+.ide-x-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ide-x-desc { flex: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-x-meta { flex: none; font-size: 10.5px; color: var(--mut); }
+.ide-x-sections { margin-top: 2px; }
+.ide-x-add { display: flex; gap: 6px; }
+.ide-x-add input { flex: 1; }
+
+.ide-plans { height: 100%; display: flex; background: var(--panel); }
+.ide-plans-list { width: 260px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; overflow-y: auto; border-right: 1px solid var(--line); }
+.ide-plans-list > button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 12px; text-align: left; cursor: pointer; color: var(--ink); }
+.ide-plans-list > button[data-on] { background: var(--panel2); }
+.ide-plans-list .ide-x-title { width: 100%; }
+.ide-plans-body { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 20px; }
+
+.ide-usage-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.ide-usage-gauges { display: flex; flex-direction: column; gap: 6px; }
+.ide-usage-gauge { display: grid; grid-template-columns: 200px 1fr auto; align-items: center; gap: 10px; font-size: 12px; --tone: var(--acc); }
+.ide-usage-gauge[data-tone="warn"] { --tone: var(--warn); }
+.ide-usage-gauge[data-tone="danger"] { --tone: var(--danger); }
+.ide-usage-bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+.ide-usage-bar > span { display: block; height: 100%; background: var(--tone); }
+.ide-usage-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.ide-usage-table th { text-align: left; font-weight: 500; color: var(--mut); padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.ide-usage-table td { padding: 3px 6px; font-family: var(--mono); font-size: 11px; }
+.ide-usage-table td:first-child { font-family: var(--body); }
+.ide-usage-days { height: 60px; display: flex; align-items: flex-end; gap: 2px; }
+.ide-usage-days > span { flex: 1; min-width: 3px; border-radius: 2px 2px 0 0; background: color-mix(in oklab, var(--acc) 70%, transparent); }
+
+.ide-keys { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 12px; align-items: center; font-size: 12px; }
+.ide-keys kbd { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel2); color: var(--ink); }
+.ide-keys .ide-keys-group { grid-column: 1 / -1; margin-top: 8px; }
+.ide-keys [data-conflict] kbd { border-color: var(--warn); color: var(--warn); }
+.ide-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 12.5px; border-bottom: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
+.ide-settings-row .ide-hint { display: block; }
+
+/* Zen mode: the editor alone. */
+.ide[data-zen] .ide-body { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.ide[data-zen] .ide-sidebar, .ide[data-zen] .ide-panel { display: none; }
+.ide[data-left-hidden] .ide-body { grid-template-columns: 0 minmax(0, 1fr) 300px; }
+.ide[data-left-hidden] .ide-sidebar { display: none; }
+.ide[data-right-hidden] .ide-body { grid-template-columns: 260px minmax(0, 1fr) 0; }
+.ide[data-right-hidden] .ide-panel { display: none; }
+.ide[data-left-hidden][data-right-hidden] .ide-body { grid-template-columns: 0 minmax(0, 1fr) 0; }

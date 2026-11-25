@@ -13,6 +13,9 @@ import { RunScriptPalette, TerminalDock } from './TerminalPanel'
 import { useFocusProjectId } from './FilesView'
 import { useIdeWorkspace } from '../../stores/ideWorkspace'
 import { NewTaskDialog } from './team/NewTaskDialog'
+import HistoryDialog from './extras/HistoryDialog'
+import UsageDialog from './extras/UsageDialog'
+import ExtensionsDialog from './extras/ExtensionsDialog'
 
 interface IdeShellProps {
   displayState: DisplayState
@@ -39,6 +42,8 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
   const [scripts, setScripts] = useState(false)
   const dock = useIdeWorkspace((s) => s.terminalDock)
   const setDock = useIdeWorkspace((s) => s.setTerminalDock)
+  const [dialog, setDialog] = useState<'history' | 'usage' | 'extensions' | null>(null)
+  const [moreOpen, setMoreOpen] = useState(false)
   const newTaskFor = useIdeStore((s) => s.newTaskFor)
   const setNewTaskFor = useIdeStore((s) => s.setNewTaskFor)
 
@@ -61,6 +66,17 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
         <span className="ide-title">Yuri IDE{session ? <span className="ide-title-session"> · {session.name}</span> : null}</span>
         <button type="button" className="ide-back" onClick={() => focusProjectId && setNewTaskFor(focusProjectId)} disabled={!focusProjectId} title="Start a team of agents on one piece of work">New Task…</button>
         <button type="button" className="ide-back" onClick={() => setScripts(true)} title="Run a project script in a terminal">Run Script…</button>
+        <span className="ide-task-menu-wrap">
+          <button type="button" className="ide-back" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>More ▾</button>
+          {moreOpen && (
+            <div className="ide-menu ide-task-menu" role="menu" onMouseLeave={() => setMoreOpen(false)}>
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setDialog('history') }}>History…</button>
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); useIdeWorkspace.getState().open({ kind: 'plans' }) }}>Plans</button>
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setDialog('usage') }}>Usage…</button>
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setDialog('extensions') }}>Extensions…</button>
+            </div>
+          )}
+        </span>
         <button type="button" className="ide-back" onClick={() => setMode('yuri')} title="Back to Yuri (⌘⇧Y)">Yuri</button>
       </header>
       <div className="ide-body">
@@ -79,6 +95,9 @@ export default function IdeShell({ displayState, onToggleConnection, onSendText,
       {quickOpen && <QuickOpen projectId={quickOpen} onClose={() => setQuickOpen(null)} />}
       {scripts && <RunScriptPalette projectId={focusProjectId} onClose={() => setScripts(false)} />}
       {newTaskFor && <NewTaskDialog projectId={newTaskFor} onClose={() => setNewTaskFor(null)} />}
+      {dialog === 'history' && <HistoryDialog projectId={focusProjectId} onClose={() => setDialog(null)} />}
+      {dialog === 'usage' && <UsageDialog onClose={() => setDialog(null)} />}
+      {dialog === 'extensions' && <ExtensionsDialog projectId={focusProjectId} onClose={() => setDialog(null)} />}
       <IdeAvatar displayState={displayState} working={workingCount > 0} needsYou={needs > 0} onToggleConnection={onToggleConnection} onSendText={onSendText} />
     </div>
   )

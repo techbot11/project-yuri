@@ -15,6 +15,7 @@ export function useFocusProjectId(): string | null {
     const active = useIdeWorkspace.getState().active
     const fromTab = !active || active.kind === 'session' ? null
       : active.kind === 'task' ? s.state?.tasks.find((t) => t.id === active.taskId)?.projectId ?? null
+      : active.kind === 'plans' ? null
       : active.kind === 'terminal' ? s.state?.terminals.find((t) => t.id === active.terminalId)?.projectId ?? null
       : active.projectId
     const session = s.state?.sessions.find((x) => x.id === s.activeSessionId)

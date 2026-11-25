@@ -14,6 +14,7 @@ import PanelTab from './PanelTab'
 import { TerminalTabPanel } from './TerminalPanel'
 import PullRequestPanel from './PullRequestPanel'
 import TaskPanel from './team/TaskPanel'
+import PlansPanel from './extras/PlansPanel'
 
 const LAYOUT_KEY = 'yuri_ide_layout'
 
@@ -26,6 +27,7 @@ const components = {
   terminal: ({ params }: IDockviewPanelProps<{ terminalId: string }>) => <TerminalTabPanel terminalId={params.terminalId} />,
   pr: ({ params }: IDockviewPanelProps<{ projectId: string; number: number }>) => <PullRequestPanel projectId={params.projectId} number={params.number} />,
   task: ({ params }: IDockviewPanelProps<{ taskId: string }>) => <TaskPanel taskId={params.taskId} />,
+  plans: () => <PlansPanel />,
 } as Record<string, React.FunctionComponent<IDockviewPanelProps>>
 
 /** The project a file path belongs to (the deepest registered folder containing it). */
@@ -55,7 +57,8 @@ export default function Workspace() {
       return
     }
     const title = req.kind === 'session' ? 'Session' : req.kind === 'pr' ? `#${req.number}` : req.kind === 'terminal' ? 'Terminal'
-      : req.kind === 'task' ? useIdeStore.getState().state?.tasks.find((t) => t.id === req.taskId)?.title ?? 'Task' : baseName(req.path)
+      : req.kind === 'task' ? useIdeStore.getState().state?.tasks.find((t) => t.id === req.taskId)?.title ?? 'Task'
+      : req.kind === 'plans' ? 'Plans' : baseName(req.path)
     dv.addPanel({ id, component: req.kind, params: { ...req }, title })
   }
 

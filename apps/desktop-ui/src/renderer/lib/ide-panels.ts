@@ -9,6 +9,7 @@ export type OpenRequest =
   | { kind: 'pr'; projectId: string; number: number }
   | { kind: 'terminal'; terminalId: string }
   | { kind: 'task'; taskId: string }
+  | { kind: 'plans' }
 
 export type PanelRef =
   | { kind: 'session'; sessionId: string }
@@ -17,6 +18,7 @@ export type PanelRef =
   | { kind: 'pr'; projectId: string; number: number }
   | { kind: 'terminal'; terminalId: string }
   | { kind: 'task'; taskId: string }
+  | { kind: 'plans' }
 
 export const sessionPanelId = (id: string): string => `session:${id}`
 export const filePanelId = (projectId: string, path: string): string => `file:${projectId}:${encodeURIComponent(path)}`
@@ -34,6 +36,7 @@ export function panelIdFor(r: OpenRequest): string {
     case 'pr': return prPanelId(r.projectId, r.number)
     case 'terminal': return terminalPanelId(r.terminalId)
     case 'task': return taskPanelId(r.taskId)
+    case 'plans': return 'plans'
   }
 }
 
@@ -42,6 +45,7 @@ export function parsePanelId(id: string): PanelRef | null {
   if (kind === 'session' && a) return { kind, sessionId: a }
   if (kind === 'terminal' && a) return { kind, terminalId: a }
   if (kind === 'task' && a) return { kind, taskId: a }
+  if (id === 'plans') return { kind: 'plans' }
   if (kind === 'pr' && a && b && /^\d+$/.test(b)) return { kind, projectId: a, number: Number(b) }
   try {
     if (kind === 'diff' && a && b && /^c[0-9a-f]{7,64}$/i.test(b) && c !== undefined) return { kind, projectId: a, path: decodeURIComponent(id.slice(`diff:${a}:${b}:`.length)), staged: false, commit: b.slice(1) }
