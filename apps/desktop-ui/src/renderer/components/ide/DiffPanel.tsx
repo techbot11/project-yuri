@@ -9,8 +9,11 @@ import { revertHunk, type LineChange } from '../../lib/ide-diff'
 import type { IdeFileVersions, IdeFsResult } from '../../lib/ide-types'
 import { syncFileModel } from './EditorPanel'
 
-/** A file's diff: working tree (index → disk) or staged (HEAD → index), with per-change revert, stage and revert file. */
-export default function DiffPanel({ projectId, path, staged }: { projectId: string; path: string; staged: boolean }) {
+/**
+ * A file's diff: working tree (index → disk) or staged (HEAD → index), with per-change revert, stage and revert
+ * file; or one commit's change to it (its parent → it), read-only.
+ */
+export default function DiffPanel({ projectId, path, staged, commit, oldPath }: { projectId: string; path: string; staged: boolean; commit?: string; oldPath?: string }) {
   const monaco = useMemo(() => setupMonaco(), [])
   const root = useIdeStore((s) => s.state?.projects.find((p) => p.id === projectId)?.path ?? null)
   const open = useIdeWorkspace((s) => s.open)
@@ -24,8 +27,8 @@ export default function DiffPanel({ projectId, path, staged }: { projectId: stri
 
   const reload = useCallback(async () => {
     setError(null)
-    try { setVersions(await ideRequest<IdeFileVersions>('ide_git_file_versions', { projectId, path, staged })) } catch (e) { setError((e as Error).message) }
-  }, [projectId, path, staged])
+    try { setVersions(await ideRequest<IdeFileVersions>('ide_git_file_versions', { projectId, path, staged, ...(commit ? { commit, ...(oldPath ? { oldPath } : {}) } : {}) })) } catch (e) { setError((e as Error).message) }
+  }, [projectId, path, staged, commit, oldPath])
   useEffect(() => { void reload() }, [reload])
 
   useEffect(() => {
@@ -74,18 +77,18 @@ export default function DiffPanel({ projectId, path, staged }: { projectId: stri
   return (
     <div className="ide-editor-pane">
       <div className="ide-editor-bar">
-        <span className="ide-editor-path" title={path}>{path}{staged ? ' (staged)' : ''}</span>
+        <span className="ide-editor-path" title={oldPath ? `${oldPath} → ${path}` : path}>{path}{commit ? ` @ ${commit.slice(0, 7)}` : staged ? ' (staged)' : ''}</span>
         {changes.length > 0 && (
           <span className="ide-diff-nav">
             <button type="button" className="ide-icon-btn" onClick={() => go((at - 1 + changes.length) % changes.length)} aria-label="Previous change">↑</button>
             <span>{at + 1} / {changes.length}</span>
             <button type="button" className="ide-icon-btn" onClick={() => go((at + 1) % changes.length)} aria-label="Next change">↓</button>
-            {!staged && <button type="button" className="ide-chip" disabled={busy} onClick={() => void revertChange()}>Revert this change</button>}
+            {!staged && !commit && <button type="button" className="ide-chip" disabled={busy} onClick={() => void revertChange()}>Revert this change</button>}
           </span>
         )}
         <span className="ide-composer-spacer" />
         <button type="button" className="ide-chip" onClick={() => open({ kind: 'file', projectId, path })}>Open file</button>
-        {staged
+        {commit ? null : staged
           ? <button type="button" className="ide-chip" disabled={busy} onClick={() => void act(() => ideRequest('ide_git_unstage', { projectId, paths: [path] }))}>Unstage</button>
           : <>
               <button type="button" className="ide-chip" disabled={busy} onClick={() => void act(() => ideRequest('ide_git_stage', { projectId, paths: [path] }))}>Stage</button>
@@ -93,7 +96,7 @@ export default function DiffPanel({ projectId, path, staged }: { projectId: stri
             </>}
       </div>
       {error && <div className="ide-error" role="alert">{error}</div>}
-      {empty && <div className="ide-notice">No changes left in this file.</div>}
+      {empty && !commit && <div className="ide-notice">No changes left in this file.</div>}
       <div className="ide-monaco" ref={host} />
     </div>
   )

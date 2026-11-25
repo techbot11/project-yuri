@@ -1,0 +1,91 @@
+/* Yuri IDE: the Git panel (branch bar, actions, changes, graph, commit form) and its popovers. Tokens only. */
+
+.ide-git { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ide-git-bar { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px 10px; }
+.ide-git-scroll { flex: 1 1 auto; min-height: 60px; overflow: auto; }
+
+.ide-git-branch { position: relative; flex: 1; min-width: 0; }
+.ide-git-branch-btn {
+  display: flex; align-items: center; gap: 6px; max-width: 100%; font: inherit; font-size: 12px; color: var(--ink);
+  background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; cursor: pointer;
+}
+.ide-git-branch-btn:hover { border-color: var(--line2); background: var(--panel2); }
+.ide-git-branch-name { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-git-count { font-family: var(--mono); font-size: 10px; color: var(--acc); }
+.ide-git-actions { position: relative; }
+.ide-git-actions [data-busy] { color: var(--acc); }
+
+.ide-popover {
+  position: absolute; z-index: 60; top: calc(100% + 4px); left: 0; width: 260px; padding: 6px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+}
+.ide-popover input {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; margin-bottom: 4px;
+}
+.ide-popover input:focus { outline: none; border-color: var(--acc); }
+.ide-popover-list { max-height: 320px; overflow: auto; display: flex; flex-direction: column; }
+.ide-popover-list button, .ide-stash > button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font: inherit; font-size: 12px; text-align: left;
+  padding: 4px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); cursor: pointer;
+}
+.ide-popover-list button:hover, .ide-stash > button:hover { background: var(--panel2); }
+.ide-popover-label { padding: 6px 8px 2px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
+.ide-popover-menu { position: absolute; top: calc(100% + 4px); right: 0; left: auto; width: 240px; max-height: 420px; overflow: auto; }
+.ide-menu button:disabled { color: var(--dim); cursor: default; background: transparent; }
+.ide-stash > button { flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; }
+.ide-stash-subject { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-stash-ops { display: flex; gap: 4px; padding: 2px 8px 6px; }
+.ide-stash-ops button { font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line2); background: transparent; color: var(--ink); cursor: pointer; }
+.ide-stash-ops button:hover { border-color: var(--acc); color: var(--acc); }
+.ide-stash-ops button[data-danger]:hover { border-color: var(--danger); color: var(--danger); }
+
+.ide-git-notice { cursor: pointer; }
+.ide-git-notice pre { margin: 4px 0 0; font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
+
+/* graph */
+.ide-graph { border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.ide-graph:not([data-collapsed]) { flex: 0 1 38%; }
+.ide-graph-head {
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px; font: inherit; font-size: 11px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--mut); background: transparent; border: 0; cursor: pointer; text-align: left;
+}
+.ide-graph-head:hover { color: var(--ink); }
+.ide-graph-body { overflow: auto; min-height: 0; }
+.ide-graph-list { list-style: none; margin: 0; padding: 0 0 6px; }
+.ide-graph-row, .ide-graph-file { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px 0 6px; font-size: 12px; }
+.ide-graph-row { cursor: pointer; }
+.ide-graph-row:hover, .ide-graph-row[data-open] { background: var(--panel2); }
+.ide-graph-gutter { flex: none; }
+.ide-graph-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-graph-when { font-family: var(--mono); font-size: 10px; color: var(--dim); flex: none; }
+.ide-graph-dim { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ide-graph-file-name {
+  flex: 1; min-width: 0; display: flex; gap: 6px; align-items: baseline; font: inherit; font-size: 12px; color: var(--ink);
+  background: transparent; border: 0; padding: 0; cursor: pointer; text-align: left; overflow: hidden;
+}
+.ide-graph-file-name:hover > span:first-child { color: var(--acc); }
+.ide-graph-more { margin: 4px 12px 8px; }
+.ide-ref {
+  flex: none; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10px;
+  padding: 0 5px; border-radius: 4px; border: 1px solid var(--line2); color: var(--mut);
+}
+.ide-ref[data-kind="head"] { color: var(--acc); border-color: var(--acc); }
+.ide-ref[data-kind="tag"] { color: var(--warn); }
+.ide-ref[data-kind="remote"] { color: var(--plan); }
+.ide-change-letter[data-letter="A"] { color: var(--good); }
+.ide-change-letter[data-letter="D"] { color: var(--danger); }
+.ide-change-letter[data-letter="R"], .ide-change-letter[data-letter="C"] { color: var(--plan); }
+
+/* commit form */
+.ide-commit { border-top: 1px solid var(--line); padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; padding-bottom: 76px; }
+.ide-commit-box { position: relative; }
+.ide-commit-box textarea {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; line-height: 16px; color: var(--ink); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 30px 6px 8px; resize: none;
+}
+.ide-commit-box textarea:focus { outline: none; border-color: var(--acc); }
+.ide-commit-ai { position: absolute; top: 3px; right: 3px; color: var(--acc); }
+.ide-commit-ai:disabled { color: var(--dim); cursor: default; }
+.ide-commit-btn { width: 100%; justify-content: center; display: flex; gap: 8px; }
+.ide-dialog-text { margin: 0; font-size: 12px; color: var(--mut); }

@@ -10,7 +10,7 @@
 //   ide_fs_import {projectId, parent, source} · ide_fs_trash_target {projectId, path} · ide_fs_trashed {projectId}
 //   ide_fs_search {projectId, query, options} · ide_symbols_list {projectId}
 //   ide_git_status {projectId} · ide_git_stage|ide_git_unstage|ide_git_discard {projectId, paths}
-//   ide_git_file_versions {projectId, path, staged} · ide_lsp_ensure {projectId, languageId}
+//   ide_git_file_versions {projectId, path, staged, commit?, oldPath?} · ide_lsp_ensure {projectId, languageId}
 //   ide_lsp_request|ide_lsp_notify {projectId, languageId, method, params}
 // daemon → UI (broadcast, from IdeEditor): ide_lsp_status {status} · ide_lsp_diagnostics {projectId, languageId, uri, diagnostics}
 
@@ -62,7 +62,8 @@ export async function editorRequest(ed: IdeEditor, p: any): Promise<unknown> {
     case 'ide_git_stage': await stage(root, strs(p.paths)); return true;
     case 'ide_git_unstage': await unstage(root, strs(p.paths)); return true;
     case 'ide_git_discard': await discard(root, strs(p.paths)); return true;
-    case 'ide_git_file_versions': return fileVersions(root, str(p.path), !!p.staged);
+    case 'ide_git_file_versions':
+      return fileVersions(root, str(p.path), !!p.staged, { ...(str(p.commit) ? { commit: str(p.commit) } : {}), ...(str(p.oldPath) ? { oldPath: str(p.oldPath) } : {}) });
     case 'ide_lsp_ensure': return ed.lsp.ensure(projectId, root, str(p.languageId));
     case 'ide_lsp_request': {
       const r = await ed.lsp.request(projectId, root, str(p.languageId), str(p.method), p.params ?? null);

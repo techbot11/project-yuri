@@ -18,8 +18,8 @@ const components = {
   session: ({ params }: IDockviewPanelProps<{ sessionId: string }>) => <SessionPane sessionId={params.sessionId} />,
   file: ({ params }: IDockviewPanelProps<{ projectId: string; path: string; line?: number; column?: number; nonce?: number }>) =>
     <EditorPanel key={params.nonce ?? 0} projectId={params.projectId} path={params.path} line={params.line} column={params.column} />,
-  diff: ({ params }: IDockviewPanelProps<{ projectId: string; path: string; staged: boolean }>) =>
-    <DiffPanel projectId={params.projectId} path={params.path} staged={params.staged} />,
+  diff: ({ params }: IDockviewPanelProps<{ projectId: string; path: string; staged: boolean; commit?: string; oldPath?: string }>) =>
+    <DiffPanel projectId={params.projectId} path={params.path} staged={params.staged} commit={params.commit} oldPath={params.oldPath} />,
 } as Record<string, React.FunctionComponent<IDockviewPanelProps>>
 
 /** The project a file path belongs to (the deepest registered folder containing it). */
