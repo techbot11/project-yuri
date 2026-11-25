@@ -144,3 +144,35 @@ through the host (answer `smoke-ok`); the token was not in its argv.
 Code-complete. Workspace typecheck 23/23 and build 13/13; full daemon suite 3226 passed / 25 skipped (IDE folder 236), desktop-ui
 842, memory-engine 217 — all after the review fixes. Name gate clean. NOT done: the manual app walk (`docs/TESTING-yuri-ide.md` §9),
 a packaged-app check, a live opencode client-MCP run, and a live multi-member team run (cost: several Claude sessions).
+
+## Phase 5 tasks (the rest of parity)
+
+Implementer: Claude directly. Plan: `docs/superpowers/plans/2026-11-25-yuri-ide-phase-5.md`.
+
+| Task | Rounds | Outcome | Commit | Notes |
+|---|---|---|---|---|
+| Plan | — | done | d5189d8 | Spend ledger deliberately NOT reused (it gates Yuri's own budget); no model prices (the reference's table not ported). |
+| 1 History + titles | — | done | f8785f9 | Claude transcripts per project (subfolder slugs, cwd check), opencode via the service, resume re-opens the IDE session that has it, title sync. |
+| 2 Plans + usage | — | done | 6bcd655 | Tokens only for Claude; limits via the SDK's experimental usage call in the host (live: answered in 1.3–2.2 s, `team` plan, no model call). |
+| 3 Extensions + marketplaces | — | done | 9cd1625 | `claude plugin …` argv on click; `claude plugin marketplace list --json` shape checked live (2.1.331). opencode read-only (jsonc). |
+| 4 Views | — | done | b41d85f | History, Plans tab, Usage, Extensions; title-bar "More ▾". |
+| 5 App chrome | 1 fix | done | fc93c47 | 26 shortcuts + sheet with rebinding, zen/sidebars, zoom, notifications, badge, keep-awake (powerSaveBlocker, 60 s grace), auto-archive, settings. `workspaceTabs` moved to the workspace store so Monaco stays in the lazy chunk. |
+| 6 Voice approval | — | done | df6637b | `answer_approval` takes the newest `ide-` TOOL card too; owner-only, once/reject only. |
+| 7 Parity pass | — | done | 0ab5829 | Session context menu (rename inline, pin, switch view, archive, delete) and an Archived list. |
+| 7 Review fixes + docs | — | see below | (this commit) | |
+
+**Independent review (security reviewer subagent, daemon + main diff) and fixes:** (1) auto-archive took a parent's sub-sessions even when
+pinned, running or on a live task → children use the same rule (opencode chats count as running); (2) a transcript id from a sibling slug
+folder (`app-2`) could be resumed or trashed → outside the project's own slug folder the transcript's recorded cwd must be inside the
+project; (4) the limits session loaded the user's settings, hooks and MCP servers → `settingSources: []`, `strictMcpConfig`, empty
+`mcpServers`, `ECC_GATEGUARD=off`, a hard 30 s race; usage cached 60 s and single-flight; (5) title sync re-parsed whole transcripts every
+5 s → last 512 KB only, at most once a minute per session; plans read with a byte cap; (6) trash targets must be a real skill folder
+(`SKILL.md`) or an agent `.md`; (7) at most 10 IDE notifications a minute. Not changed, listed as a known limit: (3) main's `ide-trash`
+allow-list.
+
+## Phase 5 summary and final state (2026-11-25)
+
+Yuri IDE is code-complete for the spec's parity checklist except the gaps listed in `docs/TESTING-yuri-ide.md` "Known limits (after
+Phase 5)" (drag reordering, project groups/badges/home editing, chat retract, command palette and pickers, pushing titles back to Claude,
+opencode plan limits). Final checks (after the review fixes): workspace typecheck 23/23, build 13/13, daemon 3252 passed / 25 skipped (IDE folder 261), desktop-ui 854, memory-engine 217; name gate clean. NOT done across all phases: the manual app walks (§1–§10), a
+packaged-app check, live runs of opencode in the IDE and of a full multi-member team.

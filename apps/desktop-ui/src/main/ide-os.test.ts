@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { KeepAwake, badgeCount, notificationText, zoomFactor } from './ide-os'
+import { KeepAwake, NotifyLimiter, badgeCount, notificationText, zoomFactor } from './ide-os'
 
 function power() {
   let next = 1
@@ -34,5 +34,10 @@ describe('ide-os', () => {
     expect([zoomFactor(0.1), zoomFactor(1.2), zoomFactor(9), zoomFactor(null)]).toEqual([0.5, 1.2, 2, 1])
     expect(notificationText({ title: ' api ', body: 'Needs you' })).toEqual({ title: 'api', body: 'Needs you' })
     expect(notificationText({ body: 'x' })).toBeNull()
+  })
+
+  it('limits notifications per minute', () => {
+    const l = new NotifyLimiter(2, 60_000)
+    expect([l.allow(0), l.allow(1), l.allow(2), l.allow(60_001)]).toEqual([true, true, false, true])
   })
 })

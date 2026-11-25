@@ -18,4 +18,13 @@ describe('auto-archive', () => {
     } as unknown as IdeState;
     expect(idleSessionsToArchive(state, new Set(['live']), now)).toEqual(['idle', 'done-member']);
   });
+
+  it('a sub-session follows its parent unless it is pinned, running or on a live task', () => {
+    const state = {
+      sessions: [s('parent'), s('kid', { parentSessionId: 'parent', lastActiveAt: now }), s('pinnedKid', { parentSessionId: 'parent', pinned: true }),
+        s('liveKid', { parentSessionId: 'parent', lastActiveAt: now }), s('grandkid', { parentSessionId: 'kid', lastActiveAt: now })],
+      tasks: [], taskMembers: [],
+    } as unknown as IdeState;
+    expect(idleSessionsToArchive(state, new Set(['liveKid']), now).sort()).toEqual(['grandkid', 'kid', 'parent']);
+  });
 });

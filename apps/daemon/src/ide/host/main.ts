@@ -76,12 +76,17 @@ async function main(): Promise<void> {
       const query = await loadSdk();
       const abort = new AbortController();
       async function* silent(): AsyncGenerator<never> { await new Promise<void>((r) => abort.signal.addEventListener('abort', () => r())); }
-      const session: any = query({ prompt: silent(), options: { cwd: os.homedir(), abortController: abort, pathToClaudeCodeExecutable: a.claudePath, persistSession: false, env: a.env } });
-      const timer = setTimeout(() => abort.abort(), 30_000);
+      // No settings, hooks or MCP servers of the user's: this session only answers the usage request.
+      const session: any = query({ prompt: silent(), options: {
+        cwd: os.homedir(), abortController: abort, pathToClaudeCodeExecutable: a.claudePath, persistSession: false, env: a.env,
+        settingSources: [], strictMcpConfig: true, mcpServers: {},
+      } });
+      let timer: NodeJS.Timeout | undefined;
       try {
         const fn = session.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
-        return typeof fn === 'function' ? await fn.call(session, { skipBehaviors: true }) : null;
-      } catch { return null; } finally { clearTimeout(timer); abort.abort(); try { session.close?.(); } catch { /* closed */ } }
+        if (typeof fn !== 'function') return null;
+        return await Promise.race([fn.call(session, { skipBehaviors: true }), new Promise((r) => { timer = setTimeout(() => r(null), 30_000); })]);
+      } catch { return null; } finally { if (timer) clearTimeout(timer); abort.abort(); try { session.close?.(); } catch { /* closed */ } }
     },
     'control.grant': (a: { sessionId: string; tokenHash: string }) => { grants.grant(a.sessionId, a.tokenHash); return null; },
     'control.revoke': (a: { sessionId: string }) => { grants.revoke(a.sessionId); return null; },

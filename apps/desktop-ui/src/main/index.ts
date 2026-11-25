@@ -1,5 +1,5 @@
 import { app, BrowserWindow, shell, session, Tray, Menu, nativeImage, ipcMain, desktopCapturer, systemPreferences, dialog, protocol, net, powerMonitor, powerSaveBlocker, Notification } from 'electron'
-import { KeepAwake, badgeCount, notificationText, zoomFactor } from './ide-os'
+import { KeepAwake, NotifyLimiter, badgeCount, notificationText, zoomFactor } from './ide-os'
 import { pathToFileURL } from 'url'
 
 app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer')
@@ -161,6 +161,7 @@ let miniWindow: BrowserWindow | null = null
 let mainWindow: BrowserWindow | null = null
 /** Keeps the Mac awake while Yuri IDE agents work (powerSaveBlocker; never a root helper). */
 const ideKeepAwake = new KeepAwake(powerSaveBlocker)
+const ideNotifyLimit = new NotifyLimiter()
 let daemonProcess: ChildProcess | null = null
 
 /** Why the daemon failed to start, for the dialog shown after waitForDaemon gives up. */
@@ -942,7 +943,7 @@ app.whenReady().then(async () => {
     ipcMain.on('ide-zoom', (e, z: unknown) => { e.sender.setZoomFactor(zoomFactor(z)) })
     ipcMain.on('ide-notify', (_e, v: unknown) => {
       const n = notificationText(v)
-      if (!n || !Notification.isSupported()) return
+      if (!n || !Notification.isSupported() || !ideNotifyLimit.allow()) return
       const note = new Notification({ title: n.title, body: n.body })
       note.on('click', () => { const w = mainWindow; if (w && !w.isDestroyed()) { w.show(); w.focus() } })
       note.show()

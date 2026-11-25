@@ -140,8 +140,11 @@ export function listClaudeItems(section: 'skills' | 'plugins' | 'mcp' | 'agents'
 export function claudeTrashTarget(sourcePath: string, projectPath: string | null, home?: string): string | null {
   const p = claudePaths(home);
   const abs = path.resolve(sourcePath);
-  const roots = [p.skills, p.agents, ...(projectPath ? [path.join(projectPath, '.claude', 'skills'), path.join(projectPath, '.claude', 'agents')] : [])];
-  return roots.some((r) => path.dirname(abs) === path.resolve(r)) && fs.existsSync(abs) ? abs : null;
+  const skillRoots = [p.skills, ...(projectPath ? [path.join(projectPath, '.claude', 'skills')] : [])].map((r) => path.resolve(r));
+  const agentRoots = [p.agents, ...(projectPath ? [path.join(projectPath, '.claude', 'agents')] : [])].map((r) => path.resolve(r));
+  if (skillRoots.includes(path.dirname(abs))) return fs.existsSync(path.join(abs, 'SKILL.md')) ? abs : null;
+  if (agentRoots.includes(path.dirname(abs))) return abs.endsWith('.md') && fs.existsSync(abs) ? abs : null;
+  return null;
 }
 
 const bad = (error: string): ActionResult => ({ ok: false, error });

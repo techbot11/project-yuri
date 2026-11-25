@@ -165,7 +165,34 @@ Prerequisites: Claude Code installed and signed in (team members are Claude Code
 10. **Role library.** Edit the reviewer's prompt, switch the tester off, add a custom role "docs" that writes; New Task lists it.
     "Restore shipped" puts a built-in back. Built-ins cannot be deleted.
 
-## Known limits after Phase 4
+## 10. History, plans, usage, extensions, app chrome, voice approval (Phase 5)
+
+Prerequisites: a project with past Claude Code conversations (any `claude` run in that folder), and for opencode parts your service.
+
+1. **History.** More ▾ → History… (or ⌘Y): the project's past Claude Code and opencode conversations under Today / Yesterday / …,
+   with titles (your `/rename` title, else Claude's, else the first message). Type in the search box: it matches any line. Resume opens a
+   session on that conversation (or the IDE session that already has it: "Open"); Delete moves a Claude transcript to the Trash after a
+   confirm (refused while a session has it open). A session you have not named takes Claude's title within a few seconds.
+2. **Plans.** More ▾ → Plans: a tab listing `~/.claude/plans/*.md`, newest first; the selected plan is rendered.
+3. **Usage.** More ▾ → Usage…: Claude Code tokens by model and a 30-day bar chart (no dollars), plan-limit gauges when Claude Code reports
+   them (else "Plan limits aren't available"); opencode sessions with tokens and the cost opencode itself reports.
+4. **Extensions.** More ▾ → Extensions…: Claude Code Skills (yours, this project's, and "From plugin …" groups), Plugins (Enabled switch,
+   Update, Uninstall, "Check for updates"), MCP servers (Remove), Agents, Marketplaces (Add / Update / Remove, per-plugin Install);
+   opencode Agents, Commands and MCP servers (read-only). Each action runs `claude …` and shows its own error if it fails; Delete on a
+   plugin's skill is not offered.
+5. **Shortcuts.** ⌘/ opens the sheet; Change records a new key (Esc cancels), Reset/Off; a shared key is marked. Try ⌘N, ⌘⇧T, ⌘J, ⌘W,
+   ⌘] / ⌘[, ⌘1–9 / ⌘⌥1–9, ⌘⇧J / K, ⌘B / ⌘⌥B, ⌘⌥Z (zen: only the editor), ⌘= / ⌘- / ⌘0 (zoom, remembered), ⌘, (settings).
+6. **Notifications and badge.** With the window in the background, a session finishing a turn notifies "Finished its turn."; one waiting on
+   you (approval, question, gate) notifies "Needs you." and the Dock badge counts what waits. Nothing for the session you are looking at.
+7. **Keep-awake.** While a session works, `pmset -g assertions` lists Yuri's PreventUserIdleSystemSleep-style assertion; it goes a minute
+   after the last session stops (Settings switch turns it off).
+8. **Auto-archive.** Settings → Archive idle sessions. A session untouched for 5 days leaves the sidebar at the next hourly sweep (never a
+   pinned one, a running one or a live task's member); it shows under Archived (↺ to unarchive) and in History.
+9. **Session menu.** Right-click a session: Rename (inline), Pin, Switch view, Archive, Delete….
+10. **Voice approval.** Notch → Voice approvals on, your voice set as owner. When an IDE Claude chat asks for a tool, say "approve": Yuri
+    answers it (once). "Always" by voice is refused; another person's voice is refused; questions and plans are never answered by voice.
+
+## Known limits (after Phase 5)
 
 - The AI commit message always uses Claude Code (haiku), even in a project whose sessions use opencode: opencode has no one-shot
   run that stays out of the user's session list.
@@ -174,7 +201,17 @@ Prerequisites: Claude Code installed and signed in (team members are Claude Code
 - "Files changed" is a unified diff (no side-by-side); a line comment can only go on a line that is in the patch.
 - Worktrees made outside Yuri are picked up at daemon start and on "Sync worktrees", not by a file watcher.
 - The typed `commit_made` event (spec §5.8 events bus) is not emitted yet; the bus itself is not built.
-- Voice approval of `ide-` cards comes in Phase 5.
+- Parity gaps after Phase 5 (daemon support exists unless noted, no UI): drag-reordering projects and sessions, creating/editing project
+  groups and their gradients, project badges and the home project, chat retract (`ide_chat_retract`), the command palette (⌘⇧P), project
+  picker (⌘O) and session picker (⌘⇧O), pushing a session name back to Claude (`/rename`), opencode plan limits.
+- Usage shows no dollars for Claude Code (its transcripts carry none and Yuri does not price models); IDE work is not booked in Yuri's spend
+  ledger (that ledger gates Yuri's own work against her daily budget).
+- Claude plan limits use the Agent SDK's experimental usage call; when it changes or is unavailable the view says so.
+- opencode extensions are read-only (opencode has no install CLI); its MCP list is read from `opencode.json(c)`, not the running service.
+- History search scans transcripts on each query (fast enough for hundreds of sessions, not indexed).
+- Main's `ide-trash` checks only that a path is deep enough and not the home folder or above (the daemon names every path it asks to
+  trash: project files, a history transcript, a user skill or agent). A compromised renderer could move other deep paths to the Trash
+  (recoverable from the Trash). A main-side allow-list of granted paths is the fix, not built.
 - Team members are Claude Code terminal sessions only (as in the reference); opencode sessions get the control tools but not the team
   tools. opencode's client MCP is per folder, so the user's OWN opencode sessions in a folder that has an IDE opencode session also
   list the `yuri-ide_*` tools (every call from them is refused).
@@ -191,4 +228,4 @@ Prerequisites: Claude Code installed and signed in (team members are Claude Code
 - The live checks were: the host + proxy socket path end to end (granted token works, a wrong token gets no tools) and real Claude
   Code (haiku) expanding the `--mcp-config` placeholders and calling a tool through the proxy. The team flow itself, the opencode
   client MCP and the task UI have unit tests only.
-- The manual walk above (and Phases 1–3's) has not been run in the app; only the automated checks and a live, read-only `gh` smoke (see the build log).
+- The manual walk above (and Phases 1–4's) has not been run in the app; only the automated checks and a live, read-only `gh` smoke (see the build log).

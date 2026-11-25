@@ -36,6 +36,18 @@ export const badgeCount = (n: unknown): number => (typeof n === 'number' && Numb
 /** A zoom factor the window can take: 0.5 to 2. */
 export const zoomFactor = (z: unknown): number => (typeof z === 'number' && Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1)
 
+/** At most `max` notifications per `windowMs`, so a busy (or misbehaving) page cannot flood the screen. */
+export class NotifyLimiter {
+  private times: number[] = []
+  constructor(private readonly max = 10, private readonly windowMs = 60_000) {}
+  allow(now = Date.now()): boolean {
+    this.times = this.times.filter((t) => now - t < this.windowMs)
+    if (this.times.length >= this.max) return false
+    this.times.push(now)
+    return true
+  }
+}
+
 /** Notification text from the renderer, trimmed to what a banner shows. */
 export function notificationText(v: unknown): { title: string; body: string } | null {
   if (!v || typeof v !== 'object') return null

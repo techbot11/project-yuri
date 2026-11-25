@@ -51,6 +51,8 @@ export class IdeService {
   team: TeamOrchestrator | null = null;
   private readonly exits = new Map<string, number | null>();
   private readonly titleSeen = new Map<string, number>();
+  private readonly titleReadAt = new Map<string, number>();
+  private usageCache: { at: number; value: Promise<Awaited<ReturnType<IdeService['usageNow']>>> } | null = null;
   private titleTimer: NodeJS.Timeout | null = null;
   private titleBusy = false;
   private archiveTimer: NodeJS.Timeout | null = null;
@@ -518,10 +520,19 @@ export class IdeService {
   }
 
   /** Usage for the Usage view: Claude tokens from transcripts plus plan limits; opencode as its messages report it. */
-  async usage(home?: string): Promise<{ claude: ClaudeUsage & { limits: UsageLimits | null }; opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null }> {
+  /** Usage, computed at most once a minute (opening the view repeatedly does not re-read every transcript). */
+  usage(home?: string): ReturnType<IdeService['usageNow']> {
+    if (this.usageCache && Date.now() - this.usageCache.at < 60_000) return this.usageCache.value;
+    const value = this.usageNow(home);
+    this.usageCache = { at: Date.now(), value };
+    value.catch(() => { this.usageCache = null; });
+    return value;
+  }
+
+  async usageNow(home?: string): Promise<{ claude: ClaudeUsage & { limits: UsageLimits | null }; opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null }> {
     const [claude, rawLimits] = await Promise.all([
       claudeUsage(home),
-      this.d.host.request('usage.limits', { claudePath: this.d.claudePath(), env: ideChildEnv(process.env, {}) }).catch(() => null),
+      this.d.host.request('usage.limits', { claudePath: this.d.claudePath(), env: ideChildEnv(process.env, { ECC_GATEGUARD: 'off' }) }).catch(() => null),
     ]);
     const ocSessions = this.state().sessions.filter((s) => s.adapterId === 'opencode' && s.resumeId);
     let opencode: { sessions: { sessionId: string; name: string; tokens: number; costUsd: number | null }[]; totalCostUsd: number | null } | null = null;
@@ -536,14 +547,13 @@ export class IdeService {
   /** Archives sessions idle for 5 days (when the user has auto-archive on); returns the ids archived. */
   async sweepIdleSessions(now = Date.now()): Promise<string[]> {
     if (!this.d.store.settings().autoArchive) return [];
-    const live = await this.liveIds().catch(() => null);
-    if (!live) return [];
+    const hostLive = await this.liveIds().catch(() => null);
+    if (!hostLive) return [];
+    const live = new Set(this.state().sessions.filter((s) => this.isRunning(s, hostLive)).map((s) => s.id));
     const ids = idleSessionsToArchive(this.state(), live, now);
-    const all = new Set(ids);
-    for (const id of ids) for (const c of this.state().sessions) if (c.parentSessionId === id && !c.archivedAt) all.add(c.id);
-    for (const id of all) { await this.stopSession(id).catch(() => {}); this.d.store.archiveSession(id, now); }
-    if (all.size) this.changed();
-    return [...all];
+    for (const id of ids) { await this.stopSession(id).catch(() => {}); this.d.store.archiveSession(id, now); }
+    if (ids.length) this.changed();
+    return ids;
   }
 
   /** Keeps the names of Claude sessions the user has not named in step with Claude's own titles. */
@@ -567,8 +577,11 @@ export class IdeService {
         if (!f) continue;
         let mtime: number;
         try { mtime = fs.statSync(f).mtimeMs; } catch { continue; }
-        if (this.titleSeen.get(s.id) === mtime) continue;
+        const seen = this.titleSeen.get(s.id);
+        // Re-read at most once a minute while the transcript keeps growing (and at once when it is new to us).
+        if (seen !== undefined && (seen === mtime || (Date.now() - (this.titleReadAt.get(s.id) ?? 0) < 60_000))) continue;
         this.titleSeen.set(s.id, mtime);
+        this.titleReadAt.set(s.id, Date.now());
         const t = await readClaudeTitle(s.cwd, s.resumeId, home);
         if (t && t.title !== s.name) { this.d.store.updateSession(s.id, { name: t.title, nameSetByUser: t.byUser }); this.changed(); }
       }

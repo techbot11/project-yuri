@@ -58,6 +58,13 @@ describe('Claude history', () => {
     expect(claudeTranscriptPath('/code/app', ID1, home)).toMatch(/\.jsonl$/);
   });
 
+  it('does not reach a sibling folder\'s transcript by id', () => {
+    transcript('/code/app-2', ID3, [{ type: 'user', cwd: '/code/app-2' }]);
+    transcript('/code/app/sub', ID2, [{ type: 'user', cwd: '/code/app/sub' }]);
+    expect(claudeTranscriptPath('/code/app', ID3, home)).toBeNull();
+    expect(claudeTranscriptPath('/code/app', ID2, home)).toMatch(/\.jsonl$/);
+  });
+
   it('reads the title, the user-set one first', async () => {
     transcript('/code/app', ID1, [{ type: 'summary', aiTitle: 'Auto' }, { type: 'summary', customTitle: 'Mine' }]);
     expect(await readClaudeTitle('/code/app', ID1, home)).toEqual({ title: 'Mine', byUser: true });

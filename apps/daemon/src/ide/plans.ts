@@ -11,6 +11,15 @@ const NAME_RE = /^[A-Za-z0-9._-]{1,200}\.md$/;
 const MAX_READ = 1_000_000;
 export const plansDir = (home: string = os.homedir()): string => path.join(home, '.claude', 'plans');
 
+async function readHead(file: string, bytes: number): Promise<string> {
+  const fh = await fs.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    const { bytesRead } = await fh.read(buf, 0, bytes, 0);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally { await fh.close(); }
+}
+
 export interface IdePlanEntry { name: string; title: string; mtime: number; size: number }
 
 export async function listPlans(home?: string): Promise<IdePlanEntry[]> {
@@ -23,7 +32,7 @@ export async function listPlans(home?: string): Promise<IdePlanEntry[]> {
     try {
       const st = await fs.stat(path.join(dir, name));
       if (!st.isFile()) continue;
-      const head = (await fs.readFile(path.join(dir, name), 'utf8')).slice(0, 4000);
+      const head = await readHead(path.join(dir, name), 4000);
       const title = head.match(/^#\s+(.+)$/m)?.[1]?.trim() || name.replace(/\.md$/, '');
       out.push({ name, title: title.slice(0, 160), mtime: st.mtimeMs, size: st.size });
     } catch { /* gone */ }
@@ -36,6 +45,6 @@ export async function readPlan(name: string, home?: string): Promise<string> {
   const file = path.join(plansDir(home), name);
   const st = await fs.stat(file);
   if (!st.isFile()) throw new Error('Not a plan');
-  if (st.size > MAX_READ) return `${(await fs.readFile(file, 'utf8')).slice(0, MAX_READ)}\n\n… (cut: the plan is larger than 1 MB)`;
+  if (st.size > MAX_READ) return `${await readHead(file, MAX_READ)}\n\n… (cut: the plan is larger than 1 MB)`;
   return fs.readFile(file, 'utf8');
 }

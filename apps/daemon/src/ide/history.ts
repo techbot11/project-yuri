@@ -43,7 +43,7 @@ const oneLine = (t: string, max: number) => { const c = t.replace(/\s+/g, ' ').t
 interface Scan { summary: string | null; aiTitle: string | null; customTitle: string | null; firstAt: number | null; cwd: string | null; events: number; matches: boolean }
 
 /** Reads a transcript's header (and, when searching, every line until a match). */
-function scanTranscript(file: string, query: string | null, full = false): Promise<Scan> {
+function scanTranscript(file: string, query: string | null): Promise<Scan> {
   return new Promise((resolve) => {
     const out: Scan = { summary: null, aiTitle: null, customTitle: null, firstAt: null, cwd: null, events: 0, matches: query === null };
     const stream = fs.createReadStream(file, { encoding: 'utf8' });
@@ -53,7 +53,7 @@ function scanTranscript(file: string, query: string | null, full = false): Promi
     rl.on('line', (line) => {
       out.events += 1;
       if (query !== null && !out.matches && line.toLowerCase().includes(query)) out.matches = true;
-      if (out.events <= HEADER_LINES || full) {
+      if (out.events <= HEADER_LINES) {
         let p: any = null;
         try { p = JSON.parse(line); } catch { /* torn line */ }
         if (p && typeof p === 'object') {
@@ -104,22 +104,67 @@ export async function listClaudeHistory(projectPath: string, o: { query?: string
   return out.sort((a, b) => b.lastAt - a.lastAt);
 }
 
-/** The transcript file of one of the project's Claude sessions, or null (unsafe ids never reach a path). */
+/** The first `cwd` a transcript records (read from its first 64 KB), or null. */
+function recordedCwd(file: string): string | null {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(65_536);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    for (const line of buf.subarray(0, n).toString('utf8').split('\n')) {
+      try { const p = JSON.parse(line); if (typeof p?.cwd === 'string') return p.cwd; } catch { /* torn */ }
+    }
+  } catch { /* unreadable */ } finally { if (fd !== null) fs.closeSync(fd); }
+  return null;
+}
+
+/**
+ * The transcript file of one of the project's Claude sessions, or null (unsafe ids never reach a path). Outside the
+ * project's own slug folder (a subfolder's, or a sibling like `app-2` whose slug starts the same) the transcript's
+ * recorded cwd must be inside the project.
+ */
 export function claudeTranscriptPath(projectPath: string, resumeId: string, home?: string): string | null {
   if (!SAFE_ID.test(resumeId)) return null;
+  const own = path.join(claudeProjectsDir(home), encodeProjectPath(projectPath));
   for (const dir of projectDirs(projectPath, home)) {
     const f = path.join(dir, `${resumeId}.jsonl`);
-    if (fs.existsSync(f)) return f;
+    if (!fs.existsSync(f)) continue;
+    if (dir === own) return f;
+    const cwd = recordedCwd(f);
+    if (cwd && inside(projectPath, cwd)) return f;
   }
   return null;
+}
+
+/** The last title lines in a transcript: only its last 512 KB is read (titles are appended as the session goes). */
+function tailTitles(file: string): { aiTitle: string | null; customTitle: string | null } {
+  const out = { aiTitle: null as string | null, customTitle: null as string | null };
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, 524_288);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    for (const line of buf.toString('utf8').split('\n')) {
+      if (!line.includes('Title')) continue;
+      try {
+        const p = JSON.parse(line);
+        if (typeof p?.aiTitle === 'string' && p.aiTitle.trim()) out.aiTitle = p.aiTitle.trim();
+        if (typeof p?.customTitle === 'string' && p.customTitle.trim()) out.customTitle = p.customTitle.trim();
+      } catch { /* the first line of the window may be cut */ }
+    }
+  } catch { /* unreadable */ } finally { if (fd !== null) fs.closeSync(fd); }
+  return out;
 }
 
 /** The title Claude gave a session (a title the user set with /rename wins), or null. */
 export async function readClaudeTitle(cwd: string, resumeId: string, home?: string): Promise<{ title: string; byUser: boolean } | null> {
   const f = claudeTranscriptPath(cwd, resumeId, home);
   if (!f) return null;
-  const s = await scanTranscript(f, null, true);
-  if (s.customTitle) return { title: oneLine(s.customTitle, 120), byUser: true };
-  if (s.aiTitle) return { title: oneLine(s.aiTitle, 120), byUser: false };
+  let t = tailTitles(f);
+  if (!t.customTitle && !t.aiTitle) { const s = await scanTranscript(f, null); t = { aiTitle: s.aiTitle, customTitle: s.customTitle }; }
+  if (t.customTitle) return { title: oneLine(t.customTitle, 120), byUser: true };
+  if (t.aiTitle) return { title: oneLine(t.aiTitle, 120), byUser: false };
   return null;
 }
