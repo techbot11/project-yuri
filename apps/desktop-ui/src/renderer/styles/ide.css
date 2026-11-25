@@ -1,0 +1,67 @@
+/* Yuri IDE — the whole-window workspace. Yuri's tokens only (base.css); dark only. */
+
+.shell[data-mode="ide"] { display: block; }
+
+.ide {
+  position: fixed; inset: 0; display: grid;
+  grid-template-rows: 38px 1fr 24px;
+  background: var(--bg); color: var(--ink); font-family: var(--body);
+}
+
+.ide-titlebar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 12px 0 84px;            /* clears the macOS window buttons */
+  border-bottom: 1px solid var(--line); -webkit-app-region: drag;
+}
+.ide-title { font-size: 12px; letter-spacing: .04em; color: var(--mut); }
+.ide-title-session { color: var(--ink); }
+.ide-back {
+  -webkit-app-region: no-drag; font: inherit; font-size: 12px; color: var(--acc);
+  background: transparent; border: 1px solid var(--line2); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+.ide-back:hover { background: var(--panel2); }
+
+.ide-body { display: grid; grid-template-columns: 260px minmax(0, 1fr) 300px; min-height: 0; }
+.ide-sidebar, .ide-panel { background: var(--panel); min-height: 0; overflow: auto; }
+.ide-sidebar { border-right: 1px solid var(--line); }
+.ide-panel { border-left: 1px solid var(--line); }
+.ide-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ide-empty { padding: 16px; color: var(--dim); font-size: 13px; }
+
+.ide-statusbar {
+  display: flex; align-items: center; gap: 14px; padding: 0 12px;
+  border-top: 1px solid var(--line); font-family: var(--mono); font-size: 11px; color: var(--mut);
+}
+.ide-status-needs { color: var(--warn); }
+
+/* Yuri, small and calm in the corner, above the editor and clear of the status bar. */
+.ide-avatar-wrap { position: fixed; right: 16px; bottom: 32px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.ide-avatar {
+  width: 56px; height: 56px; padding: 0; border-radius: 50%; overflow: hidden; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--line2); box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+  transition: opacity .3s ease, transform .2s ease;
+}
+.ide-avatar:hover { transform: scale(1.06); }
+.ide-avatar[data-calm] { opacity: .85; --orb-speed: .35; }
+.ide-avatar[data-needs] { border-color: var(--acc); }
+@media (prefers-reduced-motion: reduce) { .ide-avatar { transition: none; } }
+
+.ide-yuri-panel {
+  width: 300px; padding: 12px; border-radius: 12px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+}
+.ide-yuri-row { display: flex; align-items: center; gap: 8px; }
+.ide-yuri-state { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--mut); }
+.ide-yuri-compose { display: flex; gap: 8px; }
+.ide-yuri-compose input {
+  flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--ink);
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+}
+.ide-yuri-compose input:focus { outline: none; border-color: var(--acc); }
+
+/* The Rail's way in. */
+.rail-ide {
+  width: 36px; height: 36px; margin: 6px auto 0; border-radius: 10px; display: grid; place-items: center; cursor: pointer;
+  background: transparent; border: 1px solid var(--line2); color: var(--mut); font-family: var(--mono); font-size: 11px;
+}
+.rail-ide:hover { color: var(--acc); border-color: var(--acc); }

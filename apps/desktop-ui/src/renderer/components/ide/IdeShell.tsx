@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useModeStore } from '../../stores/mode'
+import { useIdeStore } from '../../stores/ide'
+import { useAudioStore } from '../../stores/audio'
+import type { DisplayState } from '../../stores/connection'
+import { setMicMutedShared } from '../../lib/mute'
+import { avatarCalm } from '../../lib/ide-avatar'
+import Avatar from '../shell/Avatar'
+
+interface IdeShellProps {
+  displayState: DisplayState
+  onToggleConnection: () => void
+  onSendText: (text: string) => void
+  /** The regions later tasks fill in; empty placeholders until then. */
+  sidebar?: ReactNode
+  main?: ReactNode
+  panel?: ReactNode
+}
+
+/** Yuri IDE: the whole window. Yuri herself is the small avatar in the bottom-right corner. */
+export default function IdeShell({ displayState, onToggleConnection, onSendText, sidebar, main, panel }: IdeShellProps) {
+  const setMode = useModeStore((s) => s.setMode)
+  const activeId = useIdeStore((s) => s.activeSessionId)
+  const session = useIdeStore((s) => s.state?.sessions.find((x) => x.id === activeId) ?? null)
+  const workingCount = useIdeStore((s) => Object.values(s.status).filter((x) => x.working).length)
+  const needs = useIdeStore((s) => s.approvals.length)
+
+  return (
+    <div className="ide">
+      <header className="ide-titlebar">
+        <span className="ide-title">Yuri IDE{session ? <span className="ide-title-session"> · {session.name}</span> : null}</span>
+        <button type="button" className="ide-back" onClick={() => setMode('yuri')} title="Back to Yuri (⌘⇧Y)">Yuri</button>
+      </header>
+      <div className="ide-body">
+        <aside className="ide-sidebar">{sidebar ?? <div className="ide-empty">No projects yet</div>}</aside>
+        <main className="ide-main">{main ?? <div className="ide-empty">No session open</div>}</main>
+        <aside className="ide-panel">{panel ?? <div className="ide-empty">Changes</div>}</aside>
+      </div>
+      <footer className="ide-statusbar">
+        <span>{workingCount ? `${workingCount} working` : 'Idle'}</span>
+        {needs ? <span className="ide-status-needs">{needs} waiting on you</span> : null}
+      </footer>
+      <IdeAvatar displayState={displayState} working={workingCount > 0} needsYou={needs > 0} onToggleConnection={onToggleConnection} onSendText={onSendText} />
+    </div>
+  )
+}
+
+function IdeAvatar({ displayState, working, needsYou, onToggleConnection, onSendText }: {
+  displayState: DisplayState; working: boolean; needsYou: boolean; onToggleConnection: () => void; onSendText: (t: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const calm = avatarCalm({ listening: displayState === 'listening' || displayState === 'watching', speaking: displayState === 'speaking', working, needsYou })
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mousedown', onDown)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown) }
+  }, [open])
+
+  return (
+    <div className="ide-avatar-wrap" ref={ref}>
+      {open && <YuriPanel displayState={displayState} onToggleConnection={onToggleConnection} onSendText={onSendText} />}
+      <button type="button" className="ide-avatar" data-calm={calm ? '' : undefined} data-needs={needsYou ? '' : undefined}
+        onClick={() => setOpen((o) => !o)} aria-label="Talk to Yuri" aria-expanded={open}>
+        <Avatar mode="mini" />
+      </button>
+    </div>
+  )
+}
+
+function YuriPanel({ displayState, onToggleConnection, onSendText }: { displayState: DisplayState; onToggleConnection: () => void; onSendText: (t: string) => void }) {
+  const muted = useAudioStore((s) => s.micMuted)
+  const [text, setText] = useState('')
+  const connected = displayState !== 'disconnected'
+  const send = () => { const t = text.trim(); if (!t) return; onSendText(t); setText('') }
+  return (
+    <div className="ide-yuri-panel" role="dialog" aria-label="Yuri">
+      <div className="ide-yuri-row">
+        <button type="button" className="btn" onClick={onToggleConnection}>{connected ? 'Disconnect' : 'Connect'}</button>
+        <button type="button" className="btn" disabled={!connected} onClick={() => setMicMutedShared(!muted)}>{muted ? 'Unmute' : 'Mute'}</button>
+        <span className="ide-yuri-state">{displayState}</span>
+      </div>
+      <form className="ide-yuri-compose" onSubmit={(e) => { e.preventDefault(); send() }}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type to Yuri…" aria-label="Message Yuri" />
+        <button type="submit" className="btn" disabled={!text.trim()}>Send</button>
+      </form>
+    </div>
+  )
+}

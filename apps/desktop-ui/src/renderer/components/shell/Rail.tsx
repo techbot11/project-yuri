@@ -4,6 +4,7 @@ import { useActivityStore } from '../../stores/activity'
 import { useBrainTasksStore } from '../../stores/brainTasks'
 import { useSpecialistsStore } from '../../stores/specialists'
 import yuriMark from '../../assets/yuri-mark.png'
+import { useModeStore } from '../../stores/mode'
 
 /**
  * The 56px icon rail: which places there are — Settings among them, styled like the rest. Labels live in each view's
@@ -118,6 +119,9 @@ export default function Rail() {
       {ROUTES.map((r) => (
         <RailLink key={r.id} route={r} active={view === r.id} count={countFor(r.badge)} onPick={pick} />
       ))}
+      <button type="button" className="rail-ide" onClick={() => useModeStore.getState().setMode('ide')} title="Yuri IDE (⌘⇧Y)" aria-label="Open Yuri IDE">
+        {'</>'}
+      </button>
       <span className="rail-spacer" aria-hidden="true" />
       {/* Which build this is — at a glance, for bug reports. Set with `pnpm version:set`. */}
       <span className="rail-version" title={`Yuri version ${__APP_VERSION__}`}>v{__APP_VERSION__}</span>

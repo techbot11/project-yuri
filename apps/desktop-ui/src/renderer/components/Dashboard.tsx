@@ -19,6 +19,8 @@ import { useSharedSession } from '../hooks/useSharedSession'
 import { subscribeMicMuted } from '../lib/mute'
 import { useSetupStore, type Permission } from '../stores/setup'
 import { useMacPermissions } from '../hooks/useMacPermissions'
+import { useModeStore } from '../stores/mode'
+import IdeShell from './ide/IdeShell'
 
 /**
  * The dashboard window: rail | stage.
@@ -87,6 +89,16 @@ export default function Dashboard() {
 
   // ---- first-run setup -----------------------------------------------------
   const setupNeeded = useSetupNeeded()
+  const mode = useModeStore((s) => s.mode)
+  // ⌘⇧Y switches between Yuri and Yuri IDE from either shell. Voice is untouched: the Live session
+  // belongs to the window, not to the mode.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); useModeStore.getState().toggle() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const hasKey = useSetupStore((s) => s.hasKey)
   const setDaemonStatus = useSetupStore((s) => s.setDaemonStatus)
   const setMicPermission = useSetupStore((s) => s.setMicPermission)
@@ -223,7 +235,10 @@ export default function Dashboard() {
   else displayState = 'listening'
 
   return (
-    <div className="shell">
+    <div className="shell" data-mode={mode}>
+      {mode === 'ide' ? (
+        <IdeShell displayState={displayState} onToggleConnection={handleToggleConnection} onSendText={daemon.sendTextMessage} />
+      ) : (<>
       <Rail />
       <Stage
         displayState={displayState}
@@ -251,6 +266,7 @@ export default function Dashboard() {
         onRemoveGeminiKey={(index: number) => daemon.sendRawJSON({ type: 'remove_gemini_key', index })}
         onRetryLink={daemon.retryLink}
       />
+      </>)}
 
       {setupNeeded && (
         <SetupGate
