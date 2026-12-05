@@ -19,14 +19,14 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
-    "@types/node": "22.20.0",
+    "@types/node": "26.6.11",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "4.7.0",
+    "@vitejs/plugin-react": "6.3.1",
     "electron": "35.7.5",
-    "electron-vite": "3.1.0",
-    "typescript": "5.9.3",
-    "vite": "6.4.3",
-    "vitest": "3.2.6"
+    "electron-vite": "6.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   }
 }

@@ -11,11 +11,11 @@
     "e2e:app": "pnpm --filter @yuri/daemon build:e2e && pnpm --filter @yuri/desktop-ui build && playwright test --config playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
-    "@types/node": "^22.0.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
-    "typescript": "^5.8.0",
-    "vitest": "^3.2.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
     "ws": "^8.23.1"
   }
 }

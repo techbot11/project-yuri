@@ -19,8 +19,8 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
-    "typescript": "^5.8.0"
+    "typescript": "^7.0.2"
   }
 }
