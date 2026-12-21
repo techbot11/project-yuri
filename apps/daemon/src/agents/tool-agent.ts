@@ -148,7 +148,7 @@ const SPECIALIST_GROUPS =
 function depthParam(): ToolParameter {
   return {
     type: 'string', required: false, enum: ['quick', 'deep', 'max'],
-    description: 'quick: a lookup, a short fact check, a one-step answer; deep: analysis, comparison, planning, research, anything multi-step; max: a large build, multi-file refactor, migration, architecture, hard debugging, or when the user asks for your best model.',
+    description: 'quick: small but real work that needs the brain\'s tools (one lookup in files, mail or the web), never something you can answer yourself; deep: analysis, comparison, planning, research, anything multi-step; max: a large build, multi-file refactor, migration, architecture, hard debugging, or when the user asks for your best model.',
   }
 }
 

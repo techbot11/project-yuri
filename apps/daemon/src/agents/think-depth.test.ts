@@ -33,6 +33,14 @@ describe('depth and effort', () => {
     }
   });
 
+  // "quick: a lookup, a short fact check, a one-step answer" invited a think for things she can
+  // simply say; the think tool itself is for hard work only.
+  it('quick is never described as something she can answer herself', () => {
+    const text = String(agent.getRegistry().get('think')!.parameters.depth.description);
+    expect(text).not.toMatch(/one-step answer|short fact check/);
+    expect(text).toMatch(/never .*answer yourself/i);
+  });
+
   it('think passes a valid depth and effort to the router, and drops unknown ones', async () => {
     await run('think', { task: HARD, depth: 'max', effort: 'high' });
     expect(consult.mock.calls[0][2]).toEqual({ profile: 'readonly', depth: 'max', effort: 'high' });
