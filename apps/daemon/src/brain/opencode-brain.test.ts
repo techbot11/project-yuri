@@ -700,6 +700,119 @@ describe('think', () => {
   });
 });
 
+// opencode loads its providers a few seconds AFTER its server answers (2026-12-21: the list was read
+// in the first second, "provider.updated" came 5 s later). A model check made in that gap saw the
+// pinned model's provider missing, dropped the model, and kept that verdict for the whole run.
+describe('model checks on a server Yuri just started', () => {
+  const PINNED = { location: {}, data: [{ id: 'm', modelID: 'm', providerID: 'p', name: 'M', enabled: true, status: 'active' }] };
+  const NOT_LOADED = { location: {}, data: [] };
+  const justStarted = () => ({ ensureServer: vi.fn(async () => ({ url: 'http://127.0.0.1:4196', password: 'pw', startedAt: Date.now() })) });
+  const succeed = (client: FakeClient, b: OpencodeBrain) =>
+    client.session.prompt.mockImplementation(async (i: any) => {
+      setTimeout(() => {
+        b.dispatchEvent(ev('session.step.started', i.sessionID));
+        b.dispatchEvent(forSession('session-execution-succeeded', i.sessionID));
+      }, 0);
+      return {};
+    });
+  const modelsOf = (client: FakeClient, kind: string) =>
+    client.session.create.mock.calls.map((c) => c[0] as any).filter((i) => i.metadata.yuri.kind === kind).map((i) => i.model);
+
+  it('waits for the providers to load instead of dropping the pinned model', async () => {
+    vi.useFakeTimers();
+    const client = fakeClient();
+    client.model.list.mockResolvedValueOnce(NOT_LOADED).mockResolvedValueOnce(NOT_LOADED).mockResolvedValue(PINNED);
+    const { brain: b } = makeBrain(client, justStarted());
+    brain = b;
+    b.configure({ providerID: 'p', modelID: 'm' });
+    succeed(client, b);
+    const record = vi.spyOn(activityLog, 'record').mockImplementation(() => {});
+    try {
+      const answer = b.consult('q');
+      await vi.advanceTimersByTimeAsync(5_000);
+      await answer;
+      expect(modelsOf(client, 'think')).toEqual([{ id: 'm', providerID: 'p' }]);
+      expect(record.mock.calls.some((c) => c[0].title === 'Thinker model not available')).toBe(false);
+    } finally {
+      record.mockRestore();
+    }
+  });
+
+  it('waits for a tier model the same way', async () => {
+    vi.useFakeTimers();
+    const client = fakeClient();
+    client.model.list.mockResolvedValueOnce(NOT_LOADED).mockResolvedValue(PINNED);
+    const { brain: b } = makeBrain(client, justStarted());
+    brain = b;
+    succeed(client, b);
+    const text = b.summarise('Oct 12: talked about the trip.', 600, { model: { model: 'p/m' } });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await text;
+    expect(modelsOf(client, 'summary')).toEqual([{ id: 'm', providerID: 'p' }]);
+  });
+
+  it('stops waiting once the server has had time to load, and says the model is missing once', async () => {
+    vi.useFakeTimers();
+    const client = fakeClient();
+    client.model.list.mockResolvedValue(NOT_LOADED);
+    const { brain: b } = makeBrain(client, justStarted());
+    brain = b;
+    b.configure({ providerID: 'p', modelID: 'm' });
+    succeed(client, b);
+    const record = vi.spyOn(activityLog, 'record').mockImplementation(() => {});
+    try {
+      const first = b.consult('q');
+      await vi.advanceTimersByTimeAsync(20_000);
+      await first;
+      const calls = client.model.list.mock.calls.length;
+      expect(calls).toBeGreaterThan(2);
+      const second = b.consult('again');
+      await vi.advanceTimersByTimeAsync(1_000);
+      await second;
+      expect(client.model.list.mock.calls.length).toBe(calls); // the verdict is kept: no second wait
+      expect(modelsOf(client, 'think')).toEqual([undefined, undefined]);
+      expect(record.mock.calls.filter((c) => c[0].title === 'Thinker model not available')).toHaveLength(1);
+    } finally {
+      record.mockRestore();
+    }
+  });
+
+  it('does not wait on a server that was already running', async () => {
+    const client = fakeClient();
+    client.model.list.mockResolvedValue(NOT_LOADED);
+    const { brain: b } = makeBrain(client);
+    brain = b;
+    b.configure({ providerID: 'p', modelID: 'm' });
+    succeed(client, b);
+    const record = vi.spyOn(activityLog, 'record').mockImplementation(() => {});
+    try {
+      await b.consult('q');
+      expect(client.model.list).toHaveBeenCalledTimes(1);
+      expect(modelsOf(client, 'think')).toEqual([undefined]);
+    } finally {
+      record.mockRestore();
+    }
+  });
+
+  it('checks a dropped model again after opencode says its providers changed', async () => {
+    const client = fakeClient();
+    client.model.list.mockResolvedValueOnce(NOT_LOADED).mockResolvedValue(PINNED);
+    const { brain: b } = makeBrain(client);
+    brain = b;
+    b.configure({ providerID: 'p', modelID: 'm' });
+    succeed(client, b);
+    const record = vi.spyOn(activityLog, 'record').mockImplementation(() => {});
+    try {
+      await b.consult('q');
+      b.dispatchEvent({ type: 'provider.updated', data: {} });
+      await b.consult('again');
+      expect(modelsOf(client, 'think')).toEqual([undefined, { id: 'm', providerID: 'p' }]);
+    } finally {
+      record.mockRestore();
+    }
+  });
+});
+
 describe('summarise', () => {
   const succeed = (client: FakeClient, b: OpencodeBrain) =>
     client.session.prompt.mockImplementation(async (i: any) => {

@@ -187,7 +187,8 @@ export function isOwnPermission(sessionId: string, own: ReadonlySet<string>): bo
 
 /** Everything the brain reaches out to, injectable so tests never touch a real opencode. */
 export interface BrainDeps {
-  ensureServer: () => Promise<{ url: string; password: string }>;
+  /** `startedAt`: set only when this call STARTED the server (not for one already running). */
+  ensureServer: () => Promise<{ url: string; password: string; startedAt?: number }>;
   makeClient: typeof makeBrainClient;
   /** Home dir for ~/.yuri (root-session cache, think workspace); null keeps both in memory / tmp. */
   home: string | null;
@@ -266,6 +267,9 @@ const SESSION_GONE = 'opencode was restarted while this was running; its session
 const JOB_BACKSTOP_MS = 5000;
 /** How long a start waits for the connector endpoint before going without it. */
 const ENDPOINT_WAIT_MS = 10_000;
+/** How long after Yuri starts her server a model missing from its list may just not be loaded yet. */
+const PROVIDER_SETTLE_MS = 15_000;
+const PROVIDER_POLL_MS = 1_000;
 /**
  * A failed start is not retried by every caller at once, but not forever either: after this long
  * the next think or job starts it again (a first start that failed has no event watcher yet to
@@ -417,8 +421,13 @@ export class OpencodeBrain {
   public onFormResolved: ((id: string) => void) | null = null;
   /** Ordered model candidates: primary first, then fallbacks. Empty → opencode default. */
   private models: BrainModel[] = [];
-  /** `models` minus any opencode cannot run — checked once per configure(). */
+  /** `models` minus any opencode cannot run — checked once per configure(), and again after opencode
+   *  says its providers changed. */
   private usable: BrainModel[] | null = null;
+  /** The dropped models last reported, so a re-check does not raise the same toast again. */
+  private droppedReported = '';
+  /** Until then a server Yuri just started may still be loading its providers (0 = not a new server). */
+  private providersSettleBy = 0;
   private sdkBroken = false;
   /** When the last start failed; the broken latch expires BROKEN_RETRY_MS later. */
   private brokenAt = 0;
@@ -452,6 +461,7 @@ export class OpencodeBrain {
       (m): m is BrainModel => !!(m && m.providerID && m.modelID),
     );
     this.usable = null;
+    this.droppedReported = '';
   }
 
   /**
@@ -497,6 +507,25 @@ export class OpencodeBrain {
 
   private modelListInFlight: { client: OpenCodeClient; promise: Promise<any> } | null = null;
 
+  /**
+   * The model list to judge `wanted` against. opencode answers before its providers have loaded
+   * (measured: "provider.updated" 5–8 s after the start), so on a server Yuri just started a
+   * missing model is not believed yet: the list is read again until the model shows up or the
+   * server has had PROVIDER_SETTLE_MS. A list read in that gap dropped the pinned model, and the
+   * verdict was kept for the whole run.
+   */
+  private async settledModelList(client: OpenCodeClient, wanted: BrainModel[]): Promise<any> {
+    let res = await this.fetchModelList(client);
+    while (
+      wanted.length && Date.now() < this.providersSettleBy && !this.stopped
+      && runnableModels(wanted, OpencodeBrain.providersOf(res)).dropped.length
+    ) {
+      await new Promise((r) => setTimeout(r, PROVIDER_POLL_MS));
+      res = await this.fetchModelList(client);
+    }
+    return res;
+  }
+
   private async fetchModelListOnce(client: OpenCodeClient): Promise<any> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -522,15 +551,16 @@ export class OpencodeBrain {
     if (this.models.length === 0) return (this.usable = []);
     let res: any = null;
     try {
-      res = await this.fetchModelList(client);
+      res = await this.settledModelList(client, this.models);
     } catch (err) {
       // Unknown is not "unusable": keep the pin and let the fallback chain cope.
       console.warn('[YURI:brain] could not read opencode models; using pin as-is:', errText(err));
       return this.models;
     }
     const { keep, dropped } = runnableModels(this.models, OpencodeBrain.providersOf(res));
-    if (dropped.length) {
-      const names = dropped.map((m) => `${m.providerID}/${m.modelID}`).join(', ');
+    const names = dropped.map((m) => `${m.providerID}/${m.modelID}`).join(', ');
+    if (dropped.length && names !== this.droppedReported) {
+      this.droppedReported = names;
       console.warn(`[YURI:brain] skipping thinker model(s) opencode cannot run: ${names}`);
       activityLog.record({
         kind: 'error', status: 'failed', title: 'Thinker model not available',
@@ -554,9 +584,9 @@ export class OpencodeBrain {
   }
 
   /** v2 `model.list()` entries; null when unreadable. */
-  private async modelEntries(client: OpenCodeClient): Promise<any[] | null> {
+  private async modelEntries(client: OpenCodeClient, wanted: BrainModel[] = []): Promise<any[] | null> {
     try {
-      const res: any = await this.fetchModelList(client);
+      const res: any = await this.settledModelList(client, wanted);
       return Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : null;
     } catch (err) {
       console.warn('[YURI:brain] could not read opencode models:', errText(err));
@@ -597,7 +627,7 @@ export class OpencodeBrain {
     if (tier.model && !spec.model) throw new BrainUnavailable(`"${tier.model}" is not a provider/model opencode can run`, true);
     const want = spec.variant ?? (tier.effort && tier.effort !== 'default' ? tier.effort : undefined);
     if (!only && !want) return NO_TIER;
-    const list = await this.modelEntries(client);
+    const list = await this.modelEntries(client, only ? [only] : []);
     if (only && list) {
       const { keep } = runnableModels([only], OpencodeBrain.providersOf(list));
       if (!keep.length) throw new BrainUnavailable(`opencode has no provider/model for ${modelKey(only)}`, true);
@@ -712,14 +742,14 @@ export class OpencodeBrain {
     this.expectMcp = !!ep;
 
     const env = brainServerEnv({ password: ops.password(), home: this.deps.home ?? os.homedir(), config, base: process.env });
-    const { url, password, note } = await ops.ensure(binary, env, ops.port());
+    const { url, password, note, reused } = await ops.ensure(binary, env, ops.port());
     if (this.stopped) {
       // Shut down while it started: stop it rather than leave it running unowned.
       await ops.stop().catch(() => {});
       throw new Error(SHUT_DOWN);
     }
     if (note) activityLog.record({ kind: 'system', status: 'info', title: 'opencode · server moved', detail: note });
-    return { url, password };
+    return { url, password, ...(reused ? {} : { startedAt: Date.now() }) };
   }
 
   /**
@@ -753,7 +783,8 @@ export class OpencodeBrain {
     // clears it so the next call retries.
     if (!this.serverPromise) {
       this.serverPromise = (async () => {
-        const { url, password } = await this.deps.ensureServer();
+        const { url, password, startedAt } = await this.deps.ensureServer();
+        this.providersSettleBy = startedAt ? startedAt + PROVIDER_SETTLE_MS : 0;
         const client = this.deps.makeClient(url, password);
         console.log(`[YURI:brain] opencode server ready at ${url}`);
         return { client, url, password };
@@ -1374,6 +1405,8 @@ export class OpencodeBrain {
     const d = ev?.data ?? {};
     const sid = eventSessionId(ev);
     if (type === 'session.created') this.learnSession(d.sessionID, d.parentID, d.metadata);
+    // Its providers changed (loaded late, a sign-in, a new catalog): a model dropped before may run now.
+    if (type === 'provider.updated') this.usable = null;
     if (sid) {
       const now = Date.now();
       this.lastActivity.set(sid, now);
