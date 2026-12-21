@@ -58,7 +58,7 @@ import { answersFromQuestionReply, failedFormReply, formQuestion, formSpeech, fo
 import { brainCanRun, thinkerStatusMessage } from './brain/thinker-status';
 import { openInTerminalTab } from './brain/open-terminal';
 import { DENIED_MSG } from './notch/actions';
-import { duplicateThink } from './brain/think-guard';
+import { AFTER_RELAY_REFUSAL, ThinkRelayGuard, duplicateThink, isThinkNote, thinkResultNote, trivialThinkReason, type ThinkOutcome } from './brain/think-guard';
 import { jobManager, routineJobOutcome, type Job } from './job-manager';
 import { agentsPromptBlock, applyAgentsUpdate, checkDispatch } from './agents/agent-policy';
 import { jobAnnouncement, opencodeWebPath } from './job-progress';
@@ -651,6 +651,8 @@ export class DaemonServer {
    *  run is still in flight (or after a timeout) is how she gets stuck repeating
    *  herself — duplicates are rejected instead of started. */
   private inflightThinks = new Map<string, { topic: string; startedAt: number; task: string }>();
+  /** Was the last thing she was given a think result? A think started then answers the result, not the user. */
+  private thinkRelay = new ThinkRelayGuard();
 
   constructor(config: YuriConfig, toolAgent: ToolAgent, mcpManager: MCPServerManager) {
     this.config = config;
@@ -3671,6 +3673,7 @@ ${agentsPromptBlock(agents)}` }] }],
       this.lastVoice = undefined;
       this.lastVideoFrame = null;
       this.inflightThinks.clear();
+      this.thinkRelay.reset();
       this.sharedRecallIds = new Set();
       this.selfEchoUntilMs = 0;
       this.lastExchangeAt = 0;
@@ -3831,6 +3834,7 @@ ${agentsPromptBlock(agents)}` }] }],
                 // utterance can arrive after her reply has begun and be dropped as self-echo.
                 if (this.liveContinuous && this.dndUntilMs <= Date.now()) this.routineHandoff.onUserSpeech();
                 if (!this.userTurnBuffer) this.userTurnStartedAt = Date.now();
+                this.thinkRelay.noteInput(Date.now());
                 this.userTurnBuffer += userText;
                 this.send(ws, { type: 'user_transcription', text: userText });
               }
@@ -3916,6 +3920,8 @@ ${agentsPromptBlock(agents)}` }] }],
       // Speech serializer for this session: anything injected (job/task updates, think
       // results) goes through the gate so Yuri finishes her current turn first.
       this.speechGate = new SpeechGate((text: string) => {
+        if (isThinkNote(text)) this.thinkRelay.noteRelay(Date.now());
+        else this.thinkRelay.noteInput(Date.now());
         try {
           session.sendClientContent({ turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true });
         } catch (e) { console.error('[YURI:daemon] speech inject failed:', e); }
@@ -4158,6 +4164,21 @@ ${agentsPromptBlock(agents)}` }] }],
           if (Date.now() - v.startedAt > IN_FLIGHT_TTL_MS) this.inflightThinks.delete(k);
         }
 
+        // Refused BEFORE "Started thinking": a refusal that came back from the background run was
+        // reported to her as a think that "did NOT complete", one more turn for her to think about.
+        // First a think that answers a think result (nothing new from the user since it was handed
+        // over), then one that is small talk or about her own thoughts.
+        const refusal = this.thinkRelay.afterRelay(Date.now())
+          ? AFTER_RELAY_REFUSAL
+          : trivialThinkReason(task, String((args as { topic?: unknown })?.topic ?? '').trim() || undefined);
+        if (refusal) {
+          session.sendToolResponse({ functionResponses: [{ id, name, response: { output: { refused: true, message: refusal } } }] });
+          this.send(ws, { type: 'backend_tool_end', id, success: true, result: 'Think not started — nothing new to think about' });
+          activityLog.update(id, { status: 'ok', detail: `Not started: "${topic}" (no new request to think about)`, debug: { output: refusal } });
+          console.log(`[YURI:daemon] Think refused — "${topic}": ${refusal.slice(0, 80)}`);
+          return;
+        }
+
         // Loop-breaker: the same task already reasoning → don't start it twice. A rephrasing
         // counts too (duplicateThink): each repeat is a full multi-step thinker run.
         const existing = taskKey
@@ -4225,24 +4246,21 @@ ${agentsPromptBlock(agents)}` }] }],
           // trace of WHY is recorded by the brain itself ("think · …" entry).
           // A think the over-budget gate declined is the user's choice, not a failure (no error toast).
           const declined = !result.success && result.error === OVER_BUDGET_REFUSAL;
+          const cancelled = r.status === 'cancelled';
           const briefBytes = typeof r.briefBytes === 'number' ? r.briefBytes : undefined;
           activityLog.update(id, {
             status: failed && !declined ? 'failed' : 'ok',
-            detail: declined ? 'Not started (over budget)' : failed ? `Did not finish: ${text.slice(0, 120)}` : `Finished thinking about "${topic}"`,
+            detail: declined ? 'Not started (over budget)' : failed ? `Did not finish: ${text.slice(0, 120)}`
+              : cancelled ? `Cancelled: "${topic}"` : `Finished thinking about "${topic}"`,
             debug: {
               ...(declined ? {} : failed ? { error: text } : { output: text }),
               facts: { duration: `${((Date.now() - toolStart) / 1000).toFixed(1)}s`, ...(briefBytes ? { 'brief bytes': briefBytes } : {}) },
             },
           });
-          if (!result.success && result.error === OVER_BUDGET_REFUSAL) {
-            this.speechGate?.submit(`[System] You did not start thinking about "${topic}": the user is over today's spending budget and did not approve starting it on screen. Tell the user in ONE short sentence. Do NOT call think again for it unless they ask.`);
-          } else if (failed) {
-            this.speechGate?.submit(`[System] Your thinking about "${topic}" did NOT complete (it timed out or errored). Details: ${text}\n\nBriefly tell the user that this one didn't finish, name what it was about, and ASK whether they want you to retry or take a different approach. Do NOT call think again for it unless they say yes.`);
-          } else {
-            // Labelled so she says "about <topic>: ..." — with several thoughts in
-            // flight, an unlabelled answer is what made her replies confusing.
-            this.speechGate?.submit(`[System] Your thinking about "${topic}" finished. Result:\n\n${text}\n\nRelay this to the user ONCE, in your own voice, making clear which question it answers. Do not repeat anything you have already told them.`);
-          }
+          // A cancelled think is the user's own click: nothing to relay (thinkResultNote is null).
+          const outcome: ThinkOutcome = declined ? 'over_budget' : failed ? 'failed' : cancelled ? 'cancelled' : 'ok';
+          const note = thinkResultNote(topic, outcome, text);
+          if (note) this.speechGate?.submit(note);
         }).catch((err) => {
           this.inflightThinks.delete(taskKey);
           this.broadcastThoughts();
@@ -5437,6 +5455,7 @@ ${agentsPromptBlock(agents)}` }] }],
    * attached when screen-share is active, same as addressed voice turns).
    */
   private handleUserText(session: any, text: string): void {
+    this.thinkRelay.noteInput(Date.now());
     const personId = this.currentPerson?.id ?? null;
     this.engagedUntilMs = Date.now() + this.engagementCfg.windowMs;
     this.engagedPersonId = personId ?? this.engagedPersonId;
