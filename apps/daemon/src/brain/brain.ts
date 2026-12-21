@@ -120,9 +120,10 @@ export interface RunJobOptions {
 /**
  * Whether the thinker can run, and why not when it cannot.
  *
- * Yuri fetches and runs her own pinned opencode, so "not installed" is gone: the first
- * start is `downloading`, and a user's opencode that migrated the shared database past
- * what the pin understands is `version_mismatch` (fixed by a Yuri update, not a retry).
+ * Yuri runs the user's installed opencode 2.x, else fetches a pinned build, so "not installed"
+ * is gone: the first start of the pinned build is `downloading`, and a shared database past
+ * what that pinned build understands (with no installed opencode to run instead) is
+ * `version_mismatch` (fixed by a Yuri update or installing opencode, not a retry).
  */
 export type ThinkerStatus =
   | { state: 'ready'; binary: string | null }

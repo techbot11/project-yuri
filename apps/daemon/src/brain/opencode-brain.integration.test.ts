@@ -1,5 +1,7 @@
 /**
- * Live integration test against the REAL pinned opencode (OPENCODE_VERSION). Skipped unless YURI_OPENCODE_IT=1:
+ * Live integration test against the REAL opencode her server would run here: your installed
+ * opencode 2.x when there is one on the PATH (as in the app), else the pinned build
+ * (OPENCODE_VERSION). YURI_IT_PINNED=1 forces the pinned build. Skipped unless YURI_OPENCODE_IT=1:
  *
  *   YURI_OPENCODE_IT=1 pnpm --filter @yuri/daemon exec vitest run src/brain/opencode-brain.integration.test.ts
  *
@@ -93,9 +95,10 @@ async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, ms = 30_0
   }
 }
 
-describe.skipIf(!IT)('opencode brain against the real pinned opencode', () => {
+describe.skipIf(!IT)('opencode brain against the real opencode', () => {
   const realHome = process.env.HOME;
   const realXdgConfig = process.env.XDG_CONFIG_HOME;
+  const realPath = process.env.PATH;
   /** Puts an env var back as it was: deleted when it was unset (assigning undefined stores "undefined"). */
   const restoreEnv = (key: string, value: string | undefined) => {
     if (value === undefined) delete process.env[key];
@@ -145,6 +148,10 @@ describe.skipIf(!IT)('opencode brain against the real pinned opencode', () => {
     // is pinned too: the spawned server inherits it, and a user-set one would point at the real config.
     process.env.HOME = home;
     process.env.XDG_CONFIG_HOME = path.join(home, '.config');
+    // The pinned build only: with no opencode on the PATH (and none in the temp home), nothing is "installed".
+    if (process.env.YURI_IT_PINNED === '1') {
+      process.env.PATH = (process.env.PATH ?? '').split(path.delimiter).filter((d) => !fs.existsSync(path.join(d, 'opencode'))).join(path.delimiter);
+    }
     serverPort = await freePort();
     fs.mkdirSync(path.join(home, '.yuri'), { recursive: true });
     fs.writeFileSync(path.join(home, '.yuri', 'config.json'), JSON.stringify({ opencode: { port: serverPort } }));
@@ -214,15 +221,19 @@ describe.skipIf(!IT)('opencode brain against the real pinned opencode', () => {
     }
     restoreEnv('HOME', realHome);
     restoreEnv('XDG_CONFIG_HOME', realXdgConfig);
+    restoreEnv('PATH', realPath);
     if (home && process.env.YURI_IT_KEEP !== '1') fs.rmSync(home, { recursive: true, force: true });
   }, 60_000);
 
-  test('the pinned binary is fetched into ~/.yuri and the server starts through ensureBrainServer', async () => {
+  test('the installed opencode (else the pinned build, fetched into ~/.yuri) runs her server through ensureBrainServer', async () => {
+    const { OPENCODE_VERSION, findInstalledOpencode, realBinaryDeps } = await import('./opencode-binary');
+    const installed = await findInstalledOpencode(home, realBinaryDeps());
+    if (process.env.YURI_IT_PINNED === '1') expect(installed).toBeNull();
+    console.log(`[IT] her server runs ${installed ? `the installed opencode ${installed.version} (${installed.bin})` : `the pinned opencode ${OPENCODE_VERSION}`}`);
     const c = await brain.ensureServer();
     expect(c, `start failed: ${JSON.stringify(brain.status)}`).not.toBeNull();
     client = c!;
-    const { OPENCODE_VERSION } = await import('./opencode-binary');
-    expect(brain.status).toEqual({ state: 'ready', binary: path.join(home, '.yuri', 'opencode', OPENCODE_VERSION, 'opencode') });
+    expect(brain.status).toEqual({ state: 'ready', binary: installed?.bin ?? path.join(home, '.yuri', 'opencode', OPENCODE_VERSION, 'opencode') });
     expect(listening(serverPort)).toBe(true);
     const web = await brain.webAccess();
     expect(web?.url).toBe(`http://127.0.0.1:${serverPort}`);

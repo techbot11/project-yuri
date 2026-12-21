@@ -71,14 +71,14 @@ Quick local typecheck of one app without turbo overhead:
 | Antigravity (agy) brain (argv, `runAgy`, stream parser, `/agy/approve` `brain_` handler, Yuri-owned think workspace + hooks, `AgyBrain`) | `apps/daemon/src/brain/agy/*` |
 | Yuri's tools (`yuri_recall`, `yuri_remember`, `yuri_ask_user`, `yuri_delegate`, …) served as MCP to CLI-brain runs, by the same handlers as `/plugin/*` | `apps/daemon/src/connectors/brain-tools.ts`, `plugin-routes.ts` |
 | Renderer: brain choice ⇄ settings (`fromSetting`/`toSetting`), progress text and stage chips, `brain_tasks` store, Settings → Her brain | `apps/desktop-ui/src/renderer/lib/{brain-choice,brain-progress}.ts`, `stores/brainTasks.ts`, `components/views/SettingsSections.tsx`, `components/home/InMotionCard.tsx` |
-| Pinned opencode binary (`OPENCODE_VERSION`, npm tarball URLs + sha256, fetch into `~/.yuri/opencode/<version>/`) | `apps/daemon/src/brain/opencode-binary.ts` |
+| Which opencode her server runs (`resolveBrainBinary`: the user's installed 2.x first; else the pinned `OPENCODE_VERSION` build: npm tarball URLs + sha256, fetched into `~/.yuri/opencode/<version>/`) | `apps/daemon/src/brain/opencode-binary.ts` |
 | Yuri's private opencode server (spawn/reuse/stop, ownership proof, schema check, state/password/root files, retiring the v1 shared server) | `apps/daemon/src/brain/opencode-runtime.ts` |
 | That server's config + env (`OPENCODE_CONFIG_CONTENT`: plugin, `yuri` MCP, disabled `yuri-notch`; `OPENCODE_DB`; isolated XDG dirs) | `apps/daemon/src/brain/brain-config.ts` |
 | v2 client with HTTP Basic auth | `apps/daemon/src/brain/opencode-client.ts` |
 | Per-session permission rules (`readonly`, `default`, `routine-allow`) | `apps/daemon/src/brain/permission-profiles.ts` |
 | v2 `permission.*` events → `PermissionRequest` (cards, toasts, readback) | `apps/daemon/src/brain/permissions.ts` |
 | v2 forms (questions from her own sessions) → `agent_question` cards and replies | `apps/daemon/src/brain/forms.ts` |
-| "Open in terminal" (pinned binary on one of her sessions in a new iTerm tab; password via a 0600 file) | `apps/daemon/src/brain/open-terminal.ts` |
+| "Open in terminal" (her server's binary on one of her sessions in a new iTerm tab; password via a 0600 file) | `apps/daemon/src/brain/open-terminal.ts` |
 | Workers an opencode session may delegate to (names, labels) | `apps/daemon/src/brain/workers.ts` |
 | Memory extraction (post-conversation) | `apps/daemon/src/brain/extract-memory.ts` |
 | SQLite stores + schema | `packages/memory-engine/src/{db,conversation-store,person-store,…}.ts` |
@@ -174,8 +174,8 @@ continuous mode only), `user_interrupted` (barge-in), `audio_route` (`{headphone
 `get_thread` (paged, answered by `thread`) and `get_day_archive` (answered by `day_archive`).
 
 **Thinker messages.** Daemon → UI: `thinker_status` (`{status}`, on join and on every change; `state` is
-`ready` | `idle` | `downloading` (first fetch of the pinned binary) | `version_mismatch` (`{found, schema}`:
-`schema: true` = the user's opencode migrated the shared DB past the pin) | `failed` (`{detail?}`)). UI →
+`ready` | `idle` | `downloading` (first fetch of the pinned build, only when no opencode 2.x is installed) | `version_mismatch` (`{found, schema}`:
+`schema: true` = the shared DB is past what the pinned fallback knows and no installed opencode was found) | `failed` (`{detail?}`)). UI →
 daemon: `brain_open_terminal` (`{sessionId, directory}`), answered to the ASKING window only by
 `brain_open_terminal_result` (`{ok, error?}`). **Pluggable brain additions.** `thinker_status` also carries `statuses`
 (`BrainStatus[]`, primary first, one per configured brain: `{agent, state, detail?, version?}`); `status` stays the primary's,
@@ -545,28 +545,40 @@ opencode is now **one brain of several** (see "The brain (pluggable)"); everythi
 in `config.json` the router has one choice, opencode from `ai.thinker`, smart tiers off, and every think, roll-up, job,
 routine and study is today's opencode path word for word (voice `depth`/`effort` are ignored, R22).
 
-The brain is **Yuri's own pinned opencode v2 server**, separate from anything the user runs. The user's
-own `opencode` is still theirs: Yuri never runs or updates it, and only watches their background service
-for the notch (Agent watch above).
+The brain is **Yuri's own opencode v2 server**, separate from any server the user runs. Since 2026-12-21 it
+runs the **user's installed opencode binary** when there is a 2.x one (her own process, env, port and
+password; never their background service, which she only watches for the notch — Agent watch above), and a
+pinned build Yuri fetches only when none is installed. Yuri never UPDATES the user's opencode
+(`OPENCODE_DISABLE_AUTOUPDATE=1` on her server and on her `--version` checks).
 
-- **One version constant.** `OPENCODE_VERSION` (`brain/opencode-binary.ts`, `2.2.5`; was 2.1.2 until 2026-11-03, bumped because a 2.2.x run migrated the shared DB to `20261030054400_job`) pins the binary, and
-  `@opencode/client` / `@opencode/plugin` are pinned to the same exact version (the v2 API is labelled
-  experimental, so client and server must match). After a start, `GET /api/info` must report that
-  version or it is `version_mismatch`. **To bump:** change `OPENCODE_VERSION`, the two sha256 values in
-  `OPENCODE_ARTIFACTS`, `KNOWN_NEWEST_MIGRATION` (`opencode-runtime.ts`, the newest `migration` id the new
-  build writes), and the `@opencode/*` versions in `apps/daemon` and `packages/opencode-plugin`; re-check the
-  v2 fixtures (`brain/__fixtures__/v2/`) against the new build.
-- **The binary is fetched, not bundled.** v2 has no GitHub release, so it is the npm tarball
+- **Installed first** (`resolveBrainBinary`, `brain/opencode-binary.ts`). Candidates in order: the
+  installer's `~/.opencode/bin/opencode`, then `opencode` in each PATH dir (never anything under `~/.yuri/`);
+  the first that answers `--version` with a 2.x RELEASE is used (a v1 or a pre-release is passed over; one
+  that does not answer gets a single 90 s retry). Re-resolved at every server start. Why: her server shares
+  the user's opencode database, so the build that migrates it is then the build she runs. A pinned build
+  refused to start (`version_mismatch {schema: true}`) every time the user's opencode moved the schema past
+  it: 2.1.2 → 2.2.5 on 2026-11-03, then again on 2026-12-18 when 2.6.3 migrated to
+  `20261211112203_session_asset`. `/api/info` must report the version that binary's `--version` gave.
+- **The client is still built for ONE version.** `OPENCODE_VERSION` (`2.6.3`) is what `@opencode/client` /
+  `@opencode/plugin` are pinned to (exact) and what the fallback fetches. The v2 API is labelled
+  experimental, so an installed opencode on another MINOR is said once per version in Activity
+  ("opencode · version differs", `noteVersionDrift`) — never refused; a patch difference says nothing. If
+  her thinks or jobs break after the user's opencode moved a minor, bump. **To bump:** change
+  `OPENCODE_VERSION`, the two sha256 values in `OPENCODE_ARTIFACTS`, `KNOWN_NEWEST_MIGRATION`
+  (`opencode-runtime.ts`, the newest `migration` id the new build writes), and the `@opencode/*` versions in
+  `apps/daemon` and `packages/opencode-plugin`; re-check the v2 fixtures (`brain/__fixtures__/v2/`) and run
+  the live check both ways (below; `YURI_IT_PINNED=1` forces the fallback).
+- **The fallback is fetched, not bundled.** v2 has no GitHub release, so it is the npm tarball
   `@opencode/cli-darwin-{arm64,x64}@<version>` (inner `package/bin/opencode`), checked against the pinned
   sha256 and unpacked into `~/.yuri/opencode/<version>/opencode` on first use (`downloading`). x64-baseline
-  (no AVX2) Macs are not supported. `OPENCODE_DISABLE_AUTOUPDATE=1` keeps it at the pin.
+  (no AVX2) Macs are not supported.
 - **The private server** (`ensureBrainServer`, `brain/opencode-runtime.ts`): `opencode serve --hostname
   127.0.0.1 --port <port>`, spawned detached with cwd = the home dir, on port **4196** (4096 is the user's own
   default; `opencode.port` in `config.json` overrides; a port held by anything not ours moves her to a free
   one, logged). Recorded in `~/.yuri/opencode-brain.json` (0600), password in `opencode-brain.password`, log
   in `~/.yuri/logs/opencode-brain.log`. A daemon restart reuses it only when it is PROVEN ours (alive, or the
   port's listener, carrying our `YURI_OPENCODE_INSTANCE` env marker), that pid is the port's listener,
-  `/api/info` reports the pinned version, and its recorded `configHash` (sha256 of `OPENCODE_CONFIG_CONTENT`
+  `/api/info` reports the resolved binary's version, and its recorded `configHash` (sha256 of `OPENCODE_CONFIG_CONTENT`
   + `OPENCODE_DB`) matches today's — health alone is not proof, and the plugin/MCP bearers are fresh per
   daemon process, so a server left by an unclean exit would get 401s. Otherwise → stopped and restarted on
   its port. Unlike v1 it is **stopped on daemon shutdown**: nobody else uses it. A 503 from `/api/info` means
@@ -580,11 +592,16 @@ for the notch (Agent watch above).
   archived), and the user's saved "always" permissions apply to her work. The user's own plugins and
   skills (e.g. superpowers, ~11k input tokens per think) load into her sessions too — the user's
   choice (ruling 13), not something to filter out.
-- **Schema check before every spawn.** 2.1.2 runs silently on a newer schema, so Yuri reads the DB's
-  `migration` table read-only first and refuses with `version_mismatch {schema: true}` when its newest id is
-  past `KNOWN_NEWEST_MIGRATION` (latched 10 min). It runs again before every new session and job
-  (`assertBrainSchema`, a pass cached 30 s): a mismatch then stops her server and refuses new sessions. That
-  means the user's opencode is newer than the pin: the fix is a Yuri update (bump above), not a retry.
+- **Schema check.** opencode runs silently on a newer schema (seen on 2.1.2), so Yuri reads the DB's
+  `migration` table read-only herself. **Pinned fallback:** before every spawn, refused with
+  `version_mismatch {schema: true}` when the newest id is past `KNOWN_NEWEST_MIGRATION` (latched 10 min);
+  the fix is a Yuri update (bump above) or installing opencode, not a retry. **Installed build:** no check
+  before the spawn (it migrates the DB itself); the DB's newest id is recorded once her server is healthy.
+  Either way it runs again before every new session and job (`assertBrainSchema`, a pass cached 30 s, and
+  only while a server of hers is up). A newer id then means the user's opencode was updated and run under
+  her server: on the pinned build her server is stopped and new sessions refused; on the installed build
+  it is `BrainServerStale` — her server is stopped (work running in it stops), an Activity `info` entry
+  says so, and that same session's start brings it back on the updated binary.
 - **A failed start is retried, not latched forever.** The broken latch expires after 60 s
   (`BROKEN_RETRY_MS`); the next think or job starts again (a first start that failed has no event watcher to
   retry it). The binary download fails instead of hanging: no response in 30 s, no bytes for 60 s, or past
@@ -655,7 +672,7 @@ for the notch (Agent watch above).
   never a bare "claude"). The plugin brief then says: if the user asked for it, hand that part to
   `yuri_delegate`. Aborting the parent turn cancels the delegated job. A job still running at the wait cap is
   returned as a normal value, not an error, so the model does not start it twice.
-- **Open in terminal** (`brain_open_terminal`) runs the pinned binary as `--server <url> -s <session>` in a
+- **Open in terminal** (`brain_open_terminal`) runs her server's binary as `--server <url> -s <session>` in a
   new iTerm tab; the password goes through a 0600 temp file read inside a subshell that `exec`s opencode, so
   neither the command text nor the tab's shell holds it. Not gated by `typeIntoITerm` (it launches her own
   work, it types into nothing of the user's).

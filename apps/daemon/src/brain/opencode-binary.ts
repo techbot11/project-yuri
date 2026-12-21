@@ -6,29 +6,36 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 
 /**
- * Yuri's own pinned opencode, fetched into `~/.yuri/opencode/<version>/opencode`.
+ * The opencode Yuri's server runs: the user's INSTALLED opencode 2.x when there is one, else a
+ * pinned build fetched into `~/.yuri/opencode/<version>/opencode`.
  *
- * She no longer drives whatever opencode the user happens to have: the v2 server
- * schema, plugin API and event shapes are version-specific, so she runs an exact
- * build. v2 is NOT on GitHub releases — the official installer pulls the npm
- * platform tarball, so we do the same and verify the tgz against a pinned sha256
- * (the installer itself checks nothing). All I/O goes through `BinaryDeps` so the
- * decision logic is testable without a real download.
+ * The installed one comes first because her server shares the user's opencode database: the
+ * build that migrates that database is then the build she runs, so it can never be newer than
+ * her binary understands (a pinned build refused to start every time the user's opencode moved
+ * the schema past it). The price is that `@opencode/client` is built for ONE version
+ * (`OPENCODE_VERSION`) and the v2 API is labelled experimental; a minor-version difference is
+ * said once in Activity by the brain, not refused.
+ *
+ * The pinned fallback is for a machine with no opencode 2.x. v2 is NOT on GitHub releases — the
+ * official installer pulls the npm platform tarball, so we do the same and verify the tgz
+ * against a pinned sha256 (the installer itself checks nothing). All I/O goes through
+ * `BinaryDeps` so the decision logic is testable without a real download.
  */
 
-export const OPENCODE_VERSION = '2.2.5';
+/** The version `@opencode/client` is pinned to, and the build the fallback download fetches. */
+export const OPENCODE_VERSION = '2.6.3';
 
 export type OpencodeTarget = 'darwin-arm64' | 'darwin-x64';
 
 export const OPENCODE_ARTIFACTS: Record<OpencodeTarget, { url: string; sha256: string; inner: string }> = {
   'darwin-arm64': {
     url: `https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-${OPENCODE_VERSION}.tgz`,
-    sha256: 'dfd827de3281b4c3ca2b0bfc8f4beb103fa660c419d148a1a515c4344f9e9c02',
+    sha256: 'a4867d2d03d310535049189e49497ebd62fae144c841636c903c64e925ec9ed5',
     inner: 'package/bin/opencode',
   },
   'darwin-x64': {
     url: `https://registry.npmjs.org/@opencode/cli-darwin-x64/-/cli-darwin-x64-${OPENCODE_VERSION}.tgz`,
-    sha256: '304f4666e7e37eac338de258f763b7f5b8987ab1bde2341dc1a613a8205c0010',
+    sha256: '1a06465d3191aeae9da2015da8311993a16ee99b96bb01ce3e709c2254b9d250',
     inner: 'package/bin/opencode',
   },
 };
@@ -56,6 +63,16 @@ export interface BinaryDeps {
   run: (bin: string, args: string[], timeoutMs?: number) => Promise<string>;
   /** Best-effort delete of a file or directory; missing is fine. */
   remove: (p: string) => void;
+  /** The directories of the daemon's PATH, in order (already widened by installSystemPath). */
+  pathDirs: () => string[];
+}
+
+/** Which opencode her server runs: the user's own, or the pinned build Yuri fetched. */
+export interface BrainBinary {
+  bin: string;
+  /** What `--version` reported; her server's `/api/info` must report the same. */
+  version: string;
+  source: 'installed' | 'pinned';
 }
 
 export function brainBinaryPath(home: string, version: string = OPENCODE_VERSION): string {
@@ -92,6 +109,59 @@ async function reportedVersion(
     const why = e.killed ? `timed out after ${Math.round(timeoutMs / 1000)} s` : (e.code ?? e.signal ?? e.message);
     return { version: null, error: String(why ?? 'unknown error') };
   }
+}
+
+/**
+ * Where an installed opencode may be, in order: the official installer's `~/.opencode/bin`, then
+ * the PATH. Yuri's own fetched builds (`~/.yuri/opencode/`) are never "installed".
+ */
+export function installedCandidates(home: string, pathDirs: readonly string[]): string[] {
+  const own = path.join(home, '.yuri') + path.sep;
+  const out: string[] = [];
+  for (const dir of [path.join(home, '.opencode', 'bin'), ...pathDirs]) {
+    if (!dir || !path.isAbsolute(dir)) continue;
+    const bin = path.join(dir, 'opencode');
+    if (!bin.startsWith(own) && !out.includes(bin)) out.push(bin);
+  }
+  return out;
+}
+
+/** A release build of v2: her client speaks the v2 API only, and a pre-release is nobody's baseline. */
+const isV2Release = (version: string | null): version is string => !!version && /^2\.\d+\.\d+$/.test(version);
+
+/**
+ * The user's installed opencode 2.x, or null. A candidate that is there but does not answer
+ * gets one longer try (a busy start, or macOS scanning a just-updated binary); one that answers
+ * with anything but a 2.x release (v1, a beta) is passed over.
+ */
+export async function findInstalledOpencode(home: string, deps: BinaryDeps): Promise<BrainBinary | null> {
+  for (const bin of installedCandidates(home, deps.pathDirs())) {
+    if (!deps.exists(bin)) continue;
+    let said = await reportedVersion(bin, deps);
+    if (said.error !== undefined) said = await reportedVersion(bin, deps, FIRST_RUN_TIMEOUT_MS);
+    if (isV2Release(said.version)) return { bin, version: said.version, source: 'installed' };
+  }
+  return null;
+}
+
+/** The binary her server runs: the installed opencode 2.x, else the pinned build (fetched on first use). */
+export async function resolveBrainBinary(
+  home: string,
+  deps: BinaryDeps,
+  onState?: (s: 'downloading' | 'ready') => void,
+): Promise<BrainBinary> {
+  const installed = await findInstalledOpencode(home, deps);
+  if (installed) {
+    onState?.('ready');
+    return installed;
+  }
+  return { bin: await ensureBrainBinary(home, deps, onState), version: OPENCODE_VERSION, source: 'pinned' };
+}
+
+/** Whether two versions differ in major or minor (patch releases are not worth a note). */
+export function minorDiffers(a: string, b: string): boolean {
+  const mm = (v: string) => v.split('.').slice(0, 2).join('.');
+  return mm(a) !== mm(b);
 }
 
 export async function ensureBrainBinary(
@@ -221,10 +291,12 @@ export function realBinaryDeps(): BinaryDeps {
     exists: (p) => fs.existsSync(p),
     run: (bin, args, timeoutMs = VERSION_TIMEOUT_MS) =>
       new Promise((resolve, reject) => {
-        execFile(bin, args, { timeout: timeoutMs, env: { ...process.env, AGENT_WATCH_SKIP: '1' } }, (err, stdout, stderr) =>
+        // No auto-update from a `--version` of the user's own binary: Yuri never updates it.
+        execFile(bin, args, { timeout: timeoutMs, env: { ...process.env, AGENT_WATCH_SKIP: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' } }, (err, stdout, stderr) =>
           err ? reject(err) : resolve(`${stdout}${stderr}`),
         );
       }),
     remove: (p) => fs.rmSync(p, { recursive: true, force: true }),
+    pathDirs: () => (process.env.PATH ?? '').split(path.delimiter).filter(Boolean),
   };
 }
