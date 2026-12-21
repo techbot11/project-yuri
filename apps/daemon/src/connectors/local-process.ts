@@ -3,6 +3,7 @@
 
 import { spawn } from 'node:child_process';
 import { connect, createServer } from 'node:net';
+import { envVar, listenerPid } from '../process-info';
 
 export interface SpawnedProcess {
   kill(): void;
@@ -72,4 +73,72 @@ export async function waitForPort(port: number, timeoutMs = PORT_WAIT_MS): Promi
     if (Date.now() >= deadline) throw new Error(`the local server did not start listening on port ${port}`);
     await new Promise((r) => setTimeout(r, PORT_POLL_MS));
   }
+}
+
+/**
+ * Set in the env of every local-http server Yuri starts, to that server's account. It is how a
+ * later run proves a process holding the port is her own leftover (health or a matching command
+ * line is not proof: the user may run the same server themselves).
+ */
+export const CONNECTOR_MARKER = 'YURI_CONNECTOR';
+
+/** The marker's value for an account: no whitespace, so it reads back whole from `ps`. */
+export function connectorMarker(account: string): string {
+  return account.trim().replace(/\s+/g, '_');
+}
+
+export interface LeftoverDeps {
+  portFree(port: number): Promise<boolean>;
+  listenerPid(port: number): number | null;
+  /** The process's CONNECTOR_MARKER: null when it has none, undefined when it could not be read. */
+  envMarker(pid: number): string | null | undefined;
+  kill(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void;
+  sleep(ms: number): Promise<void>;
+}
+
+export interface LeftoverResult {
+  free: boolean;
+  /** A leftover of this account's server was stopped to free the port. */
+  cleared?: boolean;
+  /** Who held the port, when that could be found. */
+  pid?: number;
+}
+
+const LEFTOVER_TERM_MS = 3_000;
+const LEFTOVER_KILL_MS = 2_000;
+
+/**
+ * Frees a port still held by this account's server from an earlier run. A daemon that ended
+ * without its shutdown (a crash, a force quit, a dev restart) leaves that server running, and
+ * the next start then failed with "Port … is already in use" until the user killed it by hand.
+ * Only a process carrying this account's marker is stopped; anything else is left alone.
+ */
+export async function clearLeftover(port: number, account: string, deps: LeftoverDeps = realLeftoverDeps()): Promise<LeftoverResult> {
+  if (await deps.portFree(port)) return { free: true };
+  const pid = deps.listenerPid(port);
+  if (pid === null) return { free: false };
+  if (deps.envMarker(pid) !== connectorMarker(account)) return { free: false, pid };
+  const gone = async (ms: number): Promise<boolean> => {
+    for (let waited = 0; waited < ms; waited += PORT_POLL_MS) {
+      if (await deps.portFree(port)) return true;
+      await deps.sleep(PORT_POLL_MS);
+    }
+    return deps.portFree(port);
+  };
+  deps.kill(pid, 'SIGTERM');
+  if (!(await gone(LEFTOVER_TERM_MS))) {
+    deps.kill(pid, 'SIGKILL');
+    if (!(await gone(LEFTOVER_KILL_MS))) return { free: false, pid };
+  }
+  return { free: true, cleared: true, pid };
+}
+
+function realLeftoverDeps(): LeftoverDeps {
+  return {
+    portFree: isPortFree,
+    listenerPid,
+    envMarker: (pid) => envVar(pid, CONNECTOR_MARKER),
+    kill: (pid, signal) => { try { process.kill(pid, signal); } catch { /* already gone */ } },
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  };
 }

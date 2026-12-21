@@ -1,4 +1,5 @@
-import { execFileSync, spawn } from 'child_process';
+import { spawn } from 'child_process';
+import { envVar, listenerPid } from '../process-info';
 import { createHash, randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as net from 'net';
@@ -451,19 +452,6 @@ function tailOf(file: string, bytes = 2000): string {
   } catch { return ''; }
 }
 
-/** One variable of a process's env; null when absent, undefined when ps could not read it. */
-function envVar(pid: number, name: string): string | null | undefined {
-  let out: string;
-  try {
-    // The environment holds the server password: parse in memory, never log it.
-    out = execFileSync('ps', ['eww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 });
-  } catch {
-    // ps exits 1 for a pid that is gone, which callers tell apart with isAlive.
-    return undefined;
-  }
-  return new RegExp(`(?:^|\\s)${name}=(\\S+)`).exec(out)?.[1] ?? null;
-}
-
 export function realRuntimeDeps(home: string): RuntimeDeps {
   const passwordFile = path.join(yuriDir(home), 'opencode-brain.password');
   return {
@@ -504,15 +492,7 @@ export function realRuntimeDeps(home: string): RuntimeDeps {
     envMarker: (pid) => envVar(pid, 'YURI_OPENCODE_INSTANCE'),
     ownerMarker: (pid) => envVar(pid, 'YURI_OPENCODE_OWNER'),
 
-    listenerPid(port) {
-      try {
-        const out = execFileSync('lsof', ['-t', '-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 3000 });
-        const pid = Number(out.split('\n').map((l) => l.trim()).find(Boolean));
-        return Number.isInteger(pid) && pid > 0 ? pid : null;
-      } catch {
-        return null; // lsof exits 1 when nothing matches
-      }
-    },
+    listenerPid,
 
     freePort: () =>
       new Promise((resolve, reject) => {

@@ -22,7 +22,7 @@ import { MCPClient, type MCPServerConfig, type MCPTool } from '@yuri/mcp-client'
 import type { ConnectionRecord } from '@yuri/shared-types';
 import type { AccountSecrets, SecretStore } from './secret-store';
 import { expandedPath } from '../system-path';
-import { PORT_WAIT_MS, isPortFree, spawnLocalProcess, waitForPort, type SpawnedProcess } from './local-process';
+import { CONNECTOR_MARKER, PORT_WAIT_MS, clearLeftover, connectorMarker, isPortFree, spawnLocalProcess, waitForPort, type LeftoverResult, type SpawnedProcess } from './local-process';
 import { attributeTool, rankTools, resultText, scrub, truncateResult } from './tool-index';
 import { STRAY_GRANT_ARG } from '../routines/grants';
 import {
@@ -144,6 +144,7 @@ export interface HubDeps {
   spawnProcess?(cmd: string, args: string[], env: Record<string, string | undefined>, cwd?: string): SpawnedProcess;
   waitForPort?(port: number): Promise<void>;
   portFree?(port: number): Promise<boolean>;
+  clearLeftover?(port: number, account: string): Promise<LeftoverResult>;
 }
 
 /** One running server (and maybe its local process) shared by every connector of an account. */
@@ -796,9 +797,15 @@ export class ConnectorHub {
     }
 
     if (!(await (this.deps.portFree ?? isPortFree)(t.port))) {
-      throw new Error(`Port ${t.port} is already in use — another copy of this server may still be running.`);
+      // Often this account's own server from a run that ended without its shutdown: stop that one
+      // (proven by its marker) and carry on. Anyone else's process is left alone and named.
+      const left = await (this.deps.clearLeftover ?? clearLeftover)(t.port, account);
+      if (!left.free) {
+        throw new Error(`Port ${t.port} is already in use${left.pid ? ` by another process (pid ${left.pid})` : ''} — another copy of this server may still be running.`);
+      }
+      console.log(`[YURI:connectors] stopped a leftover ${account} server (pid ${left.pid ?? '?'}) that still held port ${t.port}`);
     }
-    const proc = (this.deps.spawnProcess ?? spawnLocalProcess)(exe, args, env, cwd);
+    const proc = (this.deps.spawnProcess ?? spawnLocalProcess)(exe, args, { ...env, [CONNECTOR_MARKER]: connectorMarker(account) }, cwd);
     rt.proc = proc;
     let exitCode: number | null | undefined;
     const exited = new Promise<never>((_, reject) => {
