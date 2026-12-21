@@ -15,7 +15,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@google/genai": "^2.9.0",
+    "@google/genai": "^3.11.1",
     "@opencode/client": "2.6.3",
     "@yuri/agent-core": "workspace:*",
     "@yuri/agent-watch": "workspace:*",
