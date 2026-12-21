@@ -57,6 +57,7 @@ interface Setup {
   exchangeToken?: TokenSet;
   failConnect?: (n: number) => boolean;
   portFree?: boolean;
+  leftover?: { free: boolean; cleared?: boolean; pid?: number };
   saveCustom?: HubDeps['saveCustom'];
   logos?: HubDeps['logos'];
   builtinClients?: HubDeps['builtinClients'];
@@ -122,6 +123,7 @@ function setup(o: Setup = {}) {
     },
     waitForPort: async () => {},
     portFree: async () => o.portFree ?? true,
+    clearLeftover: async () => o.leftover ?? { free: false },
     ...(o.autoApprove ? { autoApprove: o.autoApprove } : {}),
     ...(o.stateDir ? { stateDir: o.stateDir } : {}),
     ...(o.logos ? { logos: o.logos } : {}),
@@ -1193,6 +1195,29 @@ describe('fix round 1', () => {
     expect(s.procs).toHaveLength(0);
     expect(view(s.hub, 'gmail').status).toBe('error');
     expect(view(s.hub, 'gmail').error).toBe('Port 47824 is already in use — another copy of this server may still be running.');
+  });
+
+  it("a local-http server is started with this account's marker in its env", async () => {
+    const s = setup({ tools: [tool('search_gmail_messages')] });
+    await s.hub.start();
+    await s.hub.connect('gmail', { clientId: 'cid' });
+    expect(s.procs[0]!.env.YURI_CONNECTOR).toBe('google');
+  });
+
+  it('a port held by a leftover of her own server is cleared and the server starts', async () => {
+    const s = setup({ tools: [tool('search_gmail_messages')], portFree: false, leftover: { free: true, cleared: true, pid: 4242 } });
+    await s.hub.start();
+    await s.hub.connect('gmail', { clientId: 'cid' });
+    expect(s.procs).toHaveLength(1);
+    expect(view(s.hub, 'gmail').status).toBe('connected');
+  });
+
+  it("a port held by someone else's process is an error that names the process", async () => {
+    const s = setup({ tools: [tool('search_gmail_messages')], portFree: false, leftover: { free: false, pid: 4242 } });
+    await s.hub.start();
+    await expect(s.hub.connect('gmail', { clientId: 'cid' })).rejects.toThrow(/Port 47824 is already in use/);
+    expect(s.procs).toHaveLength(0);
+    expect(view(s.hub, 'gmail').error).toBe('Port 47824 is already in use by another process (pid 4242) — another copy of this server may still be running.');
   });
 
   it('addCustom reports ok:false when the manifest cannot be saved', async () => {
