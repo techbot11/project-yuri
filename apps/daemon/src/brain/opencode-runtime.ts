@@ -8,8 +8,8 @@ import { OPENCODE_VERSION } from './opencode-binary';
 import { userOpencodeDb } from './brain-config';
 
 /**
- * Yuri's OWN `opencode serve` (the pinned v2 binary, private env), separate from anything
- * the user runs. Decision logic goes through `RuntimeDeps` so it is testable without a
+ * Yuri's OWN `opencode serve` (the user's installed opencode 2.x, else the pinned build; private
+ * env), separate from any server the user runs. Decision logic goes through `RuntimeDeps` so it is testable without a
  * real opencode. `stopLegacyV1Server` retires the v1 shared server (`~/.yuri/opencode-server.json`)
  * that earlier versions of Yuri left running.
  */
@@ -17,8 +17,8 @@ import { userOpencodeDb } from './brain-config';
 /** 4096 is the user's own `opencode serve` default, so Yuri stays off it. */
 export const BRAIN_PORT_DEFAULT = 4196;
 
-/** The newest migration id of the user's opencode DB that 2.1.2 is known to understand (spike S1). */
-export const KNOWN_NEWEST_MIGRATION = '20261030054400_job';
+/** The newest migration id the pinned build (OPENCODE_VERSION) writes; only the pinned fallback is held to it. */
+export const KNOWN_NEWEST_MIGRATION = '20261211112203_session_asset';
 
 export interface BrainServerState {
   pid: number;
@@ -75,13 +75,34 @@ export interface RuntimeDeps {
 }
 
 export class BrainVersionMismatch extends Error {
-  constructor(readonly found: string | null, readonly schema: boolean, message?: string) {
+  constructor(readonly found: string | null, readonly schema: boolean, message?: string, expected: string = OPENCODE_VERSION) {
     super(message ?? (schema
-      ? `The opencode database is newer (${found}) than the pinned opencode ${OPENCODE_VERSION} understands; Yuri's server was not started.`
-      : `Yuri's opencode server reports version ${found ?? 'unknown'}, expected ${OPENCODE_VERSION}.`));
+      ? `The opencode database is newer (${found}) than the pinned opencode ${OPENCODE_VERSION} understands, and no installed opencode 2.x was found to run instead; Yuri's server was not started.`
+      : `Yuri's opencode server reports version ${found ?? 'unknown'}, expected ${expected}.`));
     this.name = 'BrainVersionMismatch';
   }
 }
+
+/**
+ * Her server runs the user's INSTALLED opencode, and the shared database has been migrated since
+ * it started: the user's opencode was updated and run. Not an outage — the fix is a restart of her
+ * server, which then runs the updated binary. `found` is the database's newest migration.
+ */
+export class BrainServerStale extends Error {
+  constructor(readonly found: string) {
+    super(`The opencode database was migrated (${found}) after Yuri's server started; it needs a restart on the updated opencode.`);
+    this.name = 'BrainServerStale';
+  }
+}
+
+/** What her server is started from: the version it must report, and whether it is the pinned build. */
+export interface BrainServerTarget {
+  version: string;
+  /** The pinned fallback knows the schema only up to KNOWN_NEWEST_MIGRATION; an installed build migrates the DB itself. */
+  pinned: boolean;
+}
+
+const PINNED_TARGET: BrainServerTarget = { version: OPENCODE_VERSION, pinned: true };
 
 const STATE_FILE = 'opencode-brain.json';
 const V1_STATE_FILE = 'opencode-server.json';
@@ -182,13 +203,26 @@ function provenPid(deps: RuntimeDeps, s: BrainServerState): number | null {
 // re-reads the DB nor spawns, and a fresh deps (a new daemon run) always re-checks.
 const schemaLatch = new WeakMap<RuntimeDeps, { found: string; at: number }>();
 
+/**
+ * The newest migration her RUNNING server is known to understand, per deps. Pinned build:
+ * KNOWN_NEWEST_MIGRATION. Installed build: the database's newest migration once that server was
+ * healthy (it migrates the DB itself at start), so anything newer means the user's opencode was
+ * updated under it; null = the DB had none, nothing to compare. Unset while no server of hers is
+ * up (before the first start, after a stop): there is nothing to protect, and the start checks.
+ */
+const schemaLimit = new WeakMap<RuntimeDeps, { newest: string | null; pinned: boolean }>();
+
 function checkSchema(deps: RuntimeDeps): void {
   const latched = schemaLatch.get(deps);
   if (latched && deps.now() - latched.at < SCHEMA_LATCH_MS) throw new BrainVersionMismatch(latched.found, true);
   schemaLatch.delete(deps);
+  const limit = schemaLimit.get(deps);
+  if (!limit || limit.newest === null) return;
   const newest = deps.newestMigration();
   // Migration ids are timestamp-prefixed, so string order is chronological.
-  if (newest !== null && newest > KNOWN_NEWEST_MIGRATION) {
+  if (newest !== null && newest > limit.newest) {
+    // Not latched for an installed build: the restart that follows re-reads its own limit.
+    if (!limit.pinned) throw new BrainServerStale(newest);
     schemaLatch.set(deps, { found: newest, at: deps.now() });
     throw new BrainVersionMismatch(newest, true);
   }
@@ -203,8 +237,10 @@ const schemaOkAt = new WeakMap<RuntimeDeps, number>();
 
 /**
  * The schema check again, between spawns: the user's own opencode can migrate the shared DB while
- * Yuri's server runs, and 2.1.2 would keep writing to it silently. A pass is cached for 30 s so a
- * burst of sessions reads the DB once; a mismatch throws BrainVersionMismatch (latched 10 min).
+ * Yuri's server runs, and an older server would keep writing to it silently. A pass is cached for
+ * 30 s so a burst of sessions reads the DB once. On the pinned build a newer schema throws
+ * BrainVersionMismatch (latched 10 min); on the installed build it throws BrainServerStale, and a
+ * restart of her server (now the updated binary) clears it.
  */
 export function assertBrainSchema(deps: RuntimeDeps): void {
   const ok = schemaOkAt.get(deps);
@@ -219,9 +255,23 @@ export async function ensureBrainServer(
   binary: string,
   env: NodeJS.ProcessEnv,
   wantPort?: number,
+  target: BrainServerTarget = PINNED_TARGET,
 ): Promise<{ url: string; password: string; reused: boolean; note?: string }> {
-  // 2.1.2 starts silently on a newer schema (spike S1), so the check is ours, and first.
-  checkSchema(deps);
+  // A start judges the schema afresh: whatever an earlier server (or binary) was held to is gone.
+  schemaOkAt.delete(deps);
+  if (target.pinned) {
+    schemaLimit.set(deps, { newest: KNOWN_NEWEST_MIGRATION, pinned: true });
+    // The pinned build starts silently on a newer schema (spike S1), so the check is ours, and first.
+    checkSchema(deps);
+  } else {
+    // The installed build migrates the DB itself as it starts; its limit is read once it is healthy.
+    schemaLimit.delete(deps);
+    schemaLatch.delete(deps);
+  }
+  /** Her server is up (reused or new): from here the DB must not move past what it has seen. */
+  const settle = () => {
+    if (!target.pinned) schemaLimit.set(deps, { newest: deps.newestMigration(), pinned: false });
+  };
 
   const home = deps.home;
   const password = deps.readPassword();
@@ -237,7 +287,8 @@ export async function ensureBrainServer(
     try { info = await deps.info(existing.url, password); } catch { /* 503 or wedged: judged below */ }
     // Reused only when it is still the one listening on its port and runs today's config (the
     // bearers are fresh per daemon process: a stale one would get 401 from the endpoint).
-    if (info && info.version === OPENCODE_VERSION && deps.listenerPid(existing.port) === ownPid && existing.configHash === configHash) {
+    if (info && info.version === target.version && deps.listenerPid(existing.port) === ownPid && existing.configHash === configHash) {
+      settle();
       return { url: existing.url, password, reused: true };
     }
     // Ours, but upgraded under us, wedged, not the listener, or on an old config: stop it and
@@ -295,10 +346,11 @@ export async function ensureBrainServer(
     await sleep(POLL_MS);
   }
 
-  if (version !== OPENCODE_VERSION) {
+  if (version !== target.version) {
     await deps.kill(child.pid).catch(() => {});
-    throw new BrainVersionMismatch(version, false);
+    throw new BrainVersionMismatch(version, false, undefined, target.version);
   }
+  settle();
 
   // The spawned pid may be a wrapper; record the listener once it carries our marker.
   const listener = deps.listenerPid(port);
@@ -348,6 +400,9 @@ export function writeBrainRoot(home: string, db: string, directory: string, root
 
 export async function stopBrainServer(deps: RuntimeDeps): Promise<void> {
   const file = path.join(yuriDir(deps.home), STATE_FILE);
+  // What the stopped server was held to says nothing about the next one (its start sets its own).
+  schemaLimit.delete(deps);
+  schemaOkAt.delete(deps);
   const s = readStateFile(file);
   if (!s) return;
   const pid = provenPid(deps, s);
@@ -434,7 +489,7 @@ export function realRuntimeDeps(home: string): RuntimeDeps {
         for (const cb of exitCbs) cb(code, tail);
       });
       child.unref();
-      if (!child.pid) throw new Error("failed to spawn opencode serve — the pinned binary could not be executed");
+      if (!child.pid) throw new Error("failed to spawn opencode serve — the opencode binary could not be executed");
       return {
         pid: child.pid,
         onExit(cb) {

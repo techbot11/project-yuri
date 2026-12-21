@@ -3,9 +3,9 @@ import { create } from 'zustand'
 /**
  * Whether Yuri's "thinker" can run.
  *
- * The thinker is a pinned opencode that Yuri fetches and runs herself, so there is no
- * "not installed": the first start is `downloading`, and a user's opencode that migrated the
- * shared database past what the pin understands is `version_mismatch` (fixed by updating Yuri).
+ * The thinker is the user's installed opencode 2.x, else a pinned build Yuri fetches, so there is
+ * no "not installed": the first start of the pinned build is `downloading`, and a shared database
+ * past what that pinned build understands is `version_mismatch` (fixed by updating Yuri).
  */
 export type ThinkerStatus =
   | { state: 'ready'; binary: string | null }

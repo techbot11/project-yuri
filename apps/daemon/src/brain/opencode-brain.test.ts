@@ -9,7 +9,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { MCP_SETTLE_MS, OpencodeBrain, isOwnPermission, resolvePluginPath, stageMapper, type BrainDeps, type BrainServerOps } from './opencode-brain';
-import { BrainVersionMismatch } from './opencode-runtime';
+import { BrainServerStale, BrainVersionMismatch } from './opencode-runtime';
+import { OPENCODE_VERSION, type BrainBinary } from './opencode-binary';
 import { profileRules } from './permission-profiles';
 import { userOpencodeDb } from './brain-config';
 import { activityLog } from '../activity-log';
@@ -1317,13 +1318,16 @@ describe('connecting', () => {
   });
 });
 
+const PINNED_BIN: BrainBinary = { bin: '/h/.yuri/opencode/2.6.3/opencode', version: OPENCODE_VERSION, source: 'pinned' };
+const OC_BIN: BrainBinary = { bin: '/bin/oc', version: OPENCODE_VERSION, source: 'pinned' };
+
 function fakeOps(over: Partial<BrainServerOps> = {}) {
   const order: string[] = [];
   const ops = {
     order,
-    ensureBinary: vi.fn(async (_on: (s: 'downloading' | 'ready') => void) => { order.push('binary'); return '/h/.yuri/opencode/2.1.2/opencode'; }),
+    ensureBinary: vi.fn(async (_on: (s: 'downloading' | 'ready') => void): Promise<BrainBinary> => { order.push('binary'); return PINNED_BIN; }),
     stopLegacy: vi.fn(async () => { order.push('legacy'); return false; }),
-    ensure: vi.fn(async (_bin: string, _env: NodeJS.ProcessEnv, _port?: number) => {
+    ensure: vi.fn(async (_bin: BrainBinary, _env: NodeJS.ProcessEnv, _port?: number) => {
       order.push('ensure');
       return { url: 'http://127.0.0.1:4196', password: 'pw', reused: false };
     }),
@@ -1352,7 +1356,7 @@ describe('starting Yuri\'s own server', () => {
     await b.ensureServer();
     expect(ops.order).toEqual(['binary', 'legacy', 'ensure']);
     const [bin, env, port] = ops.ensure.mock.calls[0];
-    expect(bin).toBe('/h/.yuri/opencode/2.1.2/opencode');
+    expect(bin).toEqual(PINNED_BIN);
     expect(port).toBe(4300);
     expect(env.OPENCODE_PASSWORD).toBe('pw');
     expect(config(ops)).toMatchObject({
@@ -1365,7 +1369,43 @@ describe('starting Yuri\'s own server', () => {
     await b.ensureServer();
     expect(ops.stopLegacy).toHaveBeenCalledTimes(1);
     expect(ops.ensure).toHaveBeenCalledTimes(2);
-    expect(b.status).toEqual({ state: 'ready', binary: '/h/.yuri/opencode/2.1.2/opencode' });
+    expect(b.status).toEqual({ state: 'ready', binary: PINNED_BIN.bin });
+  });
+
+  it("runs the user's installed opencode, and says once when its minor version is not the one she was built for", async () => {
+    const installed: BrainBinary = { bin: '/Users/u/.opencode/bin/opencode', version: '2.99.0', source: 'installed' };
+    const ops = fakeOps({ ensureBinary: vi.fn(async () => installed) });
+    const record = vi.spyOn(activityLog, 'record').mockImplementation(() => {});
+    try {
+      const b = newBrain(ops);
+      b.setBrainEndpoint(endpoint);
+      await b.ensureServer();
+      expect(ops.ensure.mock.calls[0][0]).toEqual(installed);
+      expect(b.status).toEqual({ state: 'ready', binary: installed.bin });
+      (b as any).client = null;
+      (b as any).serverPromise = null;
+      await b.ensureServer();
+      const notes = record.mock.calls.filter((c) => c[0].title === 'opencode · version differs');
+      expect(notes).toHaveLength(1);
+      expect(notes[0][0]).toMatchObject({ kind: 'system', status: 'info', detail: expect.stringContaining('2.99.0') });
+    } finally {
+      record.mockRestore();
+    }
+  });
+
+  it('says nothing about the version for a patch difference or the pinned build', async () => {
+    const [major, minor] = OPENCODE_VERSION.split('.');
+    const record = vi.spyOn(activityLog, 'record').mockImplementation(() => {});
+    try {
+      for (const bin of [PINNED_BIN, { bin: '/usr/local/bin/opencode', version: `${major}.${minor}.999`, source: 'installed' } as BrainBinary]) {
+        const b = newBrain(fakeOps({ ensureBinary: vi.fn(async () => bin) }));
+        b.setBrainEndpoint(endpoint);
+        await b.ensureServer();
+      }
+      expect(record.mock.calls.filter((c) => c[0].title === 'opencode · version differs')).toEqual([]);
+    } finally {
+      record.mockRestore();
+    }
   });
 
   it('is single-flight across concurrent callers', async () => {
@@ -1381,7 +1421,7 @@ describe('starting Yuri\'s own server', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const ops = fakeOps({
-      ensureBinary: vi.fn(async (on: (s: 'downloading' | 'ready') => void) => { on('downloading'); await gate; on('ready'); return '/bin/oc'; }),
+      ensureBinary: vi.fn(async (on: (s: 'downloading' | 'ready') => void) => { on('downloading'); await gate; on('ready'); return OC_BIN; }),
     });
     const b = newBrain(ops);
     b.setBrainEndpoint(endpoint);
@@ -1491,7 +1531,7 @@ describe('starting Yuri\'s own server', () => {
     const ops = fakeOps({
       ensureBinary: vi.fn()
         .mockRejectedValueOnce(new Error('Download of opencode 2.1.2 stalled (no data for 60 s).'))
-        .mockResolvedValue('/bin/oc'),
+        .mockResolvedValue(OC_BIN),
     });
     const client = fakeClient();
     client.session.prompt.mockImplementation(async (i: any) => {
@@ -1572,6 +1612,28 @@ describe('starting Yuri\'s own server', () => {
       expect(ops.ensure).toHaveBeenCalledTimes(1);
       expect(states).toEqual(['ready', 'version_mismatch']);
       expect(record.mock.calls.filter((c) => c[0].kind === 'error').map((c) => c[0].title)).toEqual(['opencode · version mismatch']);
+    } finally {
+      record.mockRestore();
+    }
+  });
+
+  it("the user's opencode was updated under her server (installed build): it is restarted, the session still starts, no error", async () => {
+    let stale = false;
+    const ops = fakeOps({ checkSchema: vi.fn(() => { if (stale) { stale = false; throw new BrainServerStale('20270101000000_x'); } }) });
+    const record = vi.spyOn(activityLog, 'record').mockImplementation(() => {});
+    try {
+      const b = newBrain(ops);
+      b.setBrainEndpoint(endpoint);
+      await b.createSession({ directory: '/w', kind: 'job', profile: 'default', title: 't' });
+      expect(ops.ensure).toHaveBeenCalledTimes(1);
+      stale = true;
+      await expect(b.createSession({ directory: '/w', kind: 'job', profile: 'default', title: 't' })).resolves.toEqual(expect.any(String));
+      // Stopped, then started again by that same session's own start (which re-resolves the binary).
+      expect(ops.order.slice(-3)).toEqual(['stop', 'binary', 'ensure']);
+      expect(ops.ensure).toHaveBeenCalledTimes(2);
+      expect(b.status.state).toBe('ready');
+      expect(record.mock.calls.filter((c) => c[0].kind === 'error')).toEqual([]);
+      expect(record.mock.calls.map((c) => c[0].title)).toContain('opencode · restarting on your updated opencode');
     } finally {
       record.mockRestore();
     }

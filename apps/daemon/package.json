@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@google/genai": "^2.9.0",
-    "@opencode/client": "2.2.5",
+    "@opencode/client": "2.6.3",
     "@yuri/agent-core": "workspace:*",
     "@yuri/agent-watch": "workspace:*",
     "@yuri/connectors": "workspace:*",

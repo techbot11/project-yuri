@@ -13,7 +13,7 @@
     "clean": "rm -rf dist"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.2.5",
+    "@opencode/plugin": "2.6.3",
     "@types/node": "22.20.0",
     "esbuild": "0.28.1",
     "typescript": "5.9.3",

@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  BrainServerStale,
   BrainVersionMismatch,
   KNOWN_NEWEST_MIGRATION,
   assertBrainSchema,
@@ -25,7 +26,7 @@ let home: string;
 const stateFile = () => path.join(home, '.yuri', 'opencode-brain.json');
 function writeState(s: Partial<BrainServerState> = {}): BrainServerState {
   const state: BrainServerState = {
-    pid: 111, port: 4196, url: 'http://127.0.0.1:4196', version: '2.2.5', instanceId: 'abc', startedAt: 1, configHash: brainConfigHash(ENV), ...s,
+    pid: 111, port: 4196, url: 'http://127.0.0.1:4196', version: '2.6.3', instanceId: 'abc', startedAt: 1, configHash: brainConfigHash(ENV), ...s,
   };
   fs.mkdirSync(path.join(home, '.yuri'), { recursive: true });
   fs.writeFileSync(stateFile(), JSON.stringify(state));
@@ -46,7 +47,7 @@ function makeDeps(over: Partial<RuntimeDeps> = {}): RuntimeDeps & { spawned: Arr
     ownerMarker: vi.fn(() => null),
     listenerPid: vi.fn(() => null),
     freePort: vi.fn(async () => 5555),
-    info: vi.fn(async () => ({ version: '2.2.5' })),
+    info: vi.fn(async () => ({ version: '2.6.3' })),
     kill: vi.fn(async () => {}),
     readPassword: () => 'pw',
     now: () => (t += 1000),
@@ -107,7 +108,7 @@ describe('ensureBrainServer', () => {
     const deps = makeDeps({
       isAlive: () => true,
       envMarker: () => 'abc',
-      info: vi.fn(async () => ({ version: spawnedYet ? '2.2.5' : '2.1.1' })),
+      info: vi.fn(async () => ({ version: spawnedYet ? '2.6.3' : '2.1.1' })),
     });
     (deps.spawn as ReturnType<typeof vi.fn>).mockImplementation(() => { spawnedYet = true; return { pid: 222, onExit: () => {} }; });
     const r = await ensureBrainServer(deps, BIN, ENV);
@@ -195,12 +196,12 @@ describe('ensureBrainServer', () => {
   it('waits for /api/info then records state 0600, marker on a copied env', async () => {
     const base = { ...ENV };
     let calls = 0;
-    const deps = makeDeps({ info: vi.fn(async () => (++calls < 3 ? null : { version: '2.2.5' })) });
+    const deps = makeDeps({ info: vi.fn(async () => (++calls < 3 ? null : { version: '2.6.3' })) });
     const r = await ensureBrainServer(deps, BIN, base);
     expect(r.reused).toBe(false);
     expect(calls).toBe(3);
     const st = JSON.parse(fs.readFileSync(stateFile(), 'utf8')) as BrainServerState;
-    expect(st).toMatchObject({ pid: 222, port: 4196, url: 'http://127.0.0.1:4196', version: '2.2.5' });
+    expect(st).toMatchObject({ pid: 222, port: 4196, url: 'http://127.0.0.1:4196', version: '2.6.3' });
     expect(fs.statSync(stateFile()).mode & 0o777).toBe(0o600);
     expect(deps.spawned[0].env.YURI_OPENCODE_INSTANCE).toBe(st.instanceId);
     expect(base).toEqual(ENV);
@@ -218,11 +219,13 @@ describe('ensureBrainServer', () => {
     expect(deps.spawn).not.toHaveBeenCalled();
   });
 
-  it('assertBrainSchema reads the DB at most every 30 s and throws on a newer schema', () => {
+  it('assertBrainSchema reads the DB at most every 30 s and throws on a newer schema (pinned build)', async () => {
     let t = 0;
     let newest = KNOWN_NEWEST_MIGRATION;
     const read = vi.fn(() => newest);
     const deps = makeDeps({ newestMigration: read, now: () => t });
+    await ensureBrainServer(deps, BIN, ENV);
+    read.mockClear();
     assertBrainSchema(deps);
     t = 29_000;
     assertBrainSchema(deps);
@@ -237,12 +240,80 @@ describe('ensureBrainServer', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('assertBrainSchema holds nothing to a schema while no server of hers is up', () => {
+    const deps = makeDeps({ newestMigration: vi.fn(() => '20270101000000_x') });
+    expect(() => assertBrainSchema(deps)).not.toThrow();
+  });
+
+  describe("on the user's installed opencode", () => {
+    const INSTALLED = { version: '2.9.1', pinned: false };
+    const NEWER = '20270101000000_x';
+
+    it('starts on a database newer than the pin knows, and expects the installed version back', async () => {
+      const deps = makeDeps({ newestMigration: vi.fn(() => NEWER), info: vi.fn(async () => ({ version: '2.9.1' })) });
+      const r = await ensureBrainServer(deps, BIN, ENV, undefined, INSTALLED);
+      expect(r.reused).toBe(false);
+      expect(deps.spawn).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(fs.readFileSync(stateFile(), 'utf8'))).toMatchObject({ version: '2.9.1' });
+      // That schema is the one it migrated to itself: nothing to refuse.
+      expect(() => assertBrainSchema(deps)).not.toThrow();
+    });
+
+    it('a pinned refusal latched earlier does not block a start on the installed build', async () => {
+      const deps = makeDeps({ newestMigration: vi.fn(() => NEWER), info: vi.fn(async () => ({ version: '2.9.1' })) });
+      await expect(ensureBrainServer(deps, BIN, ENV)).rejects.toBeInstanceOf(BrainVersionMismatch);
+      await expect(ensureBrainServer(deps, BIN, ENV, undefined, INSTALLED)).resolves.toMatchObject({ reused: false });
+    });
+
+    it('a server answering another version than the installed binary is stopped and named', async () => {
+      const deps = makeDeps({ info: vi.fn(async () => ({ version: '2.6.3' })) });
+      const err = await ensureBrainServer(deps, BIN, ENV, undefined, INSTALLED).catch((e) => e);
+      expect(err).toBeInstanceOf(BrainVersionMismatch);
+      expect(err).toMatchObject({ schema: false, found: '2.6.3' });
+      expect(err.message).toContain('expected 2.9.1');
+      expect(deps.kill).toHaveBeenCalledWith(222);
+    });
+
+    it('reuses her recorded server only while it still reports the installed version', async () => {
+      writeState({ version: '2.9.1' });
+      const live = { isAlive: () => true, envMarker: () => 'abc', listenerPid: () => 111 };
+      const same = makeDeps({ ...live, info: vi.fn(async () => ({ version: '2.9.1' })) });
+      expect((await ensureBrainServer(same, BIN, ENV, undefined, INSTALLED)).reused).toBe(true);
+      // The user updated opencode while the daemon was down: the old server is replaced.
+      let spawnedYet = false;
+      const updated = makeDeps({ ...live, listenerPid: () => (spawnedYet ? null : 111), info: vi.fn(async () => ({ version: spawnedYet ? '2.10.0' : '2.9.1' })) });
+      (updated.spawn as ReturnType<typeof vi.fn>).mockImplementation(() => { spawnedYet = true; return { pid: 222, onExit: () => {} }; });
+      const r = await ensureBrainServer(updated, BIN, ENV, undefined, { version: '2.10.0', pinned: false });
+      expect(r.reused).toBe(false);
+      expect(updated.kill).toHaveBeenCalledWith(111);
+    });
+
+    it("a migration after her server started means the user's opencode was updated: stale, and a restart clears it", async () => {
+      let t = 0;
+      let newest = NEWER;
+      const deps = makeDeps({ newestMigration: vi.fn(() => newest), now: () => t, info: vi.fn(async () => ({ version: '2.9.1' })) });
+      await ensureBrainServer(deps, BIN, ENV, undefined, INSTALLED);
+      assertBrainSchema(deps);
+      newest = '20270202000000_y';
+      t = 31_000;
+      const err = (() => { try { assertBrainSchema(deps); } catch (e) { return e; } })();
+      expect(err).toBeInstanceOf(BrainServerStale);
+      expect(err).toMatchObject({ found: '20270202000000_y' });
+      // Not latched, and gone once her server is stopped and started again on the updated binary.
+      await stopBrainServer(deps);
+      expect(() => assertBrainSchema(deps)).not.toThrow();
+      await ensureBrainServer(deps, BIN, ENV, undefined, { version: '2.9.1', pinned: false });
+      t = 100_000;
+      expect(() => assertBrainSchema(deps)).not.toThrow();
+    });
+  });
+
   it('treats 503 "plugins did not finish activating" as not ready yet', async () => {
     let calls = 0;
     const deps = makeDeps({
       info: vi.fn(async () => {
         if (++calls <= 2) throw Object.assign(new Error('Location plugins did not finish activating'), { status: 503 });
-        return { version: '2.2.5' };
+        return { version: '2.6.3' };
       }),
     });
     await expect(ensureBrainServer(deps, BIN, ENV)).resolves.toMatchObject({ reused: false });

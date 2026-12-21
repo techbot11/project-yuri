@@ -8,10 +8,11 @@ import { activityLog, describeError } from '../activity-log';
 import { toPermissionReplied, toPermissionRequest, type PermissionReply, type PermissionRequest } from './permissions';
 import { formReplyBody, isYuriFormId, toYuriForm, type YuriForm } from './forms';
 import { attemptVerdict, eventSessionId } from './session-activity';
-import { brainBinaryPath, ensureBrainBinary, realBinaryDeps } from './opencode-binary';
+import { OPENCODE_VERSION, brainBinaryPath, minorDiffers, realBinaryDeps, resolveBrainBinary, type BrainBinary } from './opencode-binary';
 import { brainServerEnv, buildBrainConfig, DISABLED_REACH, userOpencodeDb } from './brain-config';
 import {
   assertBrainSchema,
+  BrainServerStale,
   BrainVersionMismatch,
   ensureBrainServer,
   readBrainRoot,
@@ -198,16 +199,17 @@ export interface BrainDeps {
  * identity of its RuntimeDeps, so a fresh one per start would re-read the DB every time.
  */
 export interface BrainServerOps {
-  ensureBinary: (onState: (s: 'downloading' | 'ready') => void) => Promise<string>;
+  /** The user's installed opencode 2.x, else the pinned build (fetched on first use). */
+  ensureBinary: (onState: (s: 'downloading' | 'ready') => void) => Promise<BrainBinary>;
   stopLegacy: () => Promise<boolean>;
-  ensure: (binary: string, env: NodeJS.ProcessEnv, port?: number) => Promise<{ url: string; password: string; reused: boolean; note?: string }>;
+  ensure: (binary: BrainBinary, env: NodeJS.ProcessEnv, port?: number) => Promise<{ url: string; password: string; reused: boolean; note?: string }>;
   stop: () => Promise<void>;
   password: () => string;
   /** The built `yuri` opencode plugin directory, or null when it is not there. */
   pluginPath: () => string | null;
   /** Settings → opencode port, read at each start. */
   port: () => number | undefined;
-  /** The DB schema check between spawns (cached ~30 s); throws BrainVersionMismatch. */
+  /** The DB schema check between spawns (cached ~30 s); throws BrainVersionMismatch, or BrainServerStale on the installed build. */
   checkSchema?: () => void;
 }
 
@@ -247,9 +249,9 @@ export function realServerOps(home: string): BrainServerOps {
   const runtime = realRuntimeDeps(home);
   const binary = realBinaryDeps();
   return {
-    ensureBinary: (onState) => ensureBrainBinary(home, binary, onState),
+    ensureBinary: (onState) => resolveBrainBinary(home, binary, onState),
     stopLegacy: () => stopLegacyV1Server(runtime),
-    ensure: (bin, env, port) => ensureBrainServer(runtime, bin, env, port),
+    ensure: (bin, env, port) => ensureBrainServer(runtime, bin.bin, env, port, { version: bin.version, pinned: bin.source === 'pinned' }),
     stop: () => stopBrainServer(runtime),
     password: () => runtime.readPassword(),
     pluginPath: () => resolvePluginPath(),
@@ -357,6 +359,8 @@ export class OpencodeBrain {
   /** Its password — never put in process.env. */
   private serverPassword: string | null = null;
   private binaryPath: string | null = null;
+  /** The installed version the "version differs" note was last recorded for. */
+  private driftNoted: string | null = null;
   /** Stops the event stream on shutdown. */
   private eventAbort: AbortController | null = null;
   /** Every session Yuri created this run. Ownership past a restart comes from metadata. */
@@ -643,8 +647,9 @@ export class OpencodeBrain {
   }
 
   /**
-   * Start (or reuse) Yuri's own server: the pinned binary, then — once per process — the
-   * old v1 shared server, which also used port 4196, then the v2 server with her config.
+   * Start (or reuse) Yuri's own server: the binary (the user's installed opencode 2.x, else the
+   * pinned build), then — once per process — the old v1 shared server, which also used port
+   * 4196, then the v2 server with her config.
    */
   private async startOwnServer(): Promise<{ url: string; password: string }> {
     const ops = this.ops;
@@ -657,7 +662,8 @@ export class OpencodeBrain {
       if (this.downloading && !was) this.onStatusChange?.(this.status);
     });
     this.downloading = false;
-    this.binaryPath = binary;
+    this.binaryPath = binary.bin;
+    this.noteVersionDrift(binary);
     if (this.stopped) throw new Error(SHUT_DOWN);
     if (!this.legacyStopped) {
       this.legacyStopped = true;
@@ -714,6 +720,20 @@ export class OpencodeBrain {
     }
     if (note) activityLog.record({ kind: 'system', status: 'info', title: 'opencode · server moved', detail: note });
     return { url, password };
+  }
+
+  /**
+   * Her client is built for OPENCODE_VERSION; the user's installed opencode may be another minor.
+   * The v2 API is experimental, so that is worth saying — once per version, never a refusal.
+   */
+  private noteVersionDrift(binary: BrainBinary): void {
+    if (binary.source !== 'installed' || !minorDiffers(binary.version, OPENCODE_VERSION)) return;
+    if (this.driftNoted === binary.version) return;
+    this.driftNoted = binary.version;
+    activityLog.record({
+      kind: 'system', status: 'info', title: 'opencode · version differs',
+      detail: `Yuri runs your installed opencode ${binary.version}; she was built for ${OPENCODE_VERSION}. If her thinks or jobs start failing, update Yuri.`,
+    });
   }
 
   /** Connect to Yuri's server once (starting it if needed). Null if it can't. */
@@ -801,8 +821,10 @@ export class OpencodeBrain {
 
   /**
    * The schema check again before each new session (cached ~30 s by the runtime): the user's own
-   * opencode may have migrated the shared DB since her server started. On a mismatch her server
-   * is stopped and she reports version_mismatch; new sessions are refused until it is fixed.
+   * opencode may have migrated the shared DB since her server started. On the pinned build that
+   * is a mismatch: her server is stopped and she reports version_mismatch; new sessions are
+   * refused until it is fixed. On the user's installed build it only means their opencode was
+   * updated: her server is stopped and the session's own start brings it back on the new binary.
    */
   private async assertSchema(): Promise<void> {
     const ops = this.ops;
@@ -810,6 +832,16 @@ export class OpencodeBrain {
     try {
       ops.checkSchema();
     } catch (err) {
+      if (err instanceof BrainServerStale || (err as Error)?.name === 'BrainServerStale') {
+        this.client = null;
+        this.serverPromise = null;
+        activityLog.record({
+          kind: 'system', status: 'info', title: 'opencode · restarting on your updated opencode',
+          detail: "Your opencode was updated and migrated its database, so Yuri restarts her opencode server on the new version. Work that was running in it stops.",
+        });
+        try { await ops.stop(); } catch (e) { console.warn('[YURI:brain] could not stop the opencode server:', errText(e)); }
+        return;
+      }
       const mismatch = err instanceof BrainVersionMismatch || (err as Error)?.name === 'BrainVersionMismatch';
       if (!mismatch) throw err;
       this.schemaRefusals++;
@@ -1162,7 +1194,7 @@ export class OpencodeBrain {
   }
 
   /**
-   * "Open in terminal": the pinned binary attached to her server on one session, run in the
+   * "Open in terminal": the binary her server runs, attached to that server on one session, run in the
    * session's folder. The password goes in `env` only — argv is visible to every process.
    */
   openInTerminalCommand(sessionId: string, directory: string): { command: string; env: Record<string, string> } {
