@@ -8,7 +8,7 @@
 import type { Context, Plugin } from '@opencode/plugin/promise/plugin';
 import type { Registration } from '@opencode/plugin/promise/registration';
 import { daemonClient } from './client.js';
-import { onContext, onEvaluate, onExecuteBefore } from './hooks.js';
+import { onContext, onEvaluate, onExecuteBefore, onShellCreateBefore, ShellInputs } from './hooks.js';
 import { addTools } from './tools.js';
 
 async function setup(ctx: Context) {
@@ -20,19 +20,31 @@ async function setup(ctx: Context) {
     return;
   }
   const client = daemonClient({ endpoint, token });
+  const shell = (ctx as Partial<Pick<Context, 'shell'>>).shell;
+  const shellInputs = new ShellInputs();
 
   // Every handler swallows its own errors: a throwing hook would fail the user's turn.
   const settled = await Promise.allSettled([
     ctx.tool.transform((editor) => addTools(editor, client)),
     ctx.session.hook('context', (e) => onContext(client, e).catch(() => {})),
-    ctx.permission.hook('evaluate', (e) => onEvaluate(client, e).catch(() => {})),
+    ctx.permission.hook('evaluate', (e) => onEvaluate(client, e, shellInputs).catch(() => {})),
     ctx.tool.hook('execute.before', (e) => {
       try {
-        onExecuteBefore(e);
+        onExecuteBefore(e, shellInputs);
       } catch {
         /* never block a tool call over the stamp */
       }
     }),
+    // Older 2.x builds have no shell domain: load without it rather than not at all.
+    ...(typeof shell?.hook === 'function'
+      ? [shell.hook('create.before', (e) => {
+          try {
+            onShellCreateBefore(e);
+          } catch {
+            /* never block a command over its environment */
+          }
+        })]
+      : []),
   ]);
   const regs: Registration[] = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
   const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import plugin from './index.js';
 import { UNREACHABLE } from './client.js';
+import { onShellCreateBefore } from './hooks.js';
 
 // Shapes from apps/daemon/src/brain/__fixtures__/v2/plugin-hook-inputs.json (spikes S6, S8).
 const SES = 'ses_e9d72010bffeGm92LHiejb0F8m';
@@ -160,6 +161,41 @@ describe('yuri opencode plugin', () => {
     expect(e3.effect).toBe('deny');
   });
 
+  it('sends the shell tool\'s own command and folder with a shell ask (opencode\'s resources leave parts out)', async () => {
+    const { hooks, fetch } = await setup({ 'grant.check': { allow: true } });
+    // `cd` and `export` never reach `resources`; the tool input has the whole line.
+    await hooks['tool.execute.before']({ tool: 'shell', sessionID: SES, agent: 'build', messageID: MSG, id: CALL, input: { command: 'cd apps && export A=1; cat ../x.txt | head', workdir: 'packages' } });
+    const e = { sessionID: SES, agent: 'build', action: 'shell', resources: ['cat ../x.txt', 'head'], source: { type: 'tool', messageID: MSG, id: CALL }, effect: 'ask' };
+    await hooks['permission.evaluate'](e);
+    expect(fetch.calls[0].body).toEqual({
+      sessionID: SES, action: 'shell', resources: ['cat ../x.txt', 'head'],
+      commands: [{ command: 'cd apps && export A=1; cat ../x.txt | head', workdir: 'packages' }],
+    });
+  });
+
+  it('sends every command of that tool call the resources could come from, and none when it has no match', async () => {
+    const { hooks, fetch } = await setup({ 'grant.check': { allow: false } });
+    const before = (command: string, id = CALL) => hooks['tool.execute.before']({ tool: 'shell', sessionID: SES, agent: 'build', messageID: MSG, id, input: { command } });
+    // Two shell calls under one tool call id (code mode runs several): both could be the one being asked about.
+    await before('echo "cat notes.txt"');
+    await before('cat notes.txt');
+    await before('ls -la', 'call_other');
+    const ask = (resources: string[], id: string | undefined = CALL) => hooks['permission.evaluate']({ sessionID: SES, action: 'shell', resources, ...(id ? { source: { type: 'tool', messageID: MSG, id } } : {}), effect: 'ask' });
+    await ask(['cat notes.txt']);
+    expect(fetch.calls[0].body.commands).toEqual([{ command: 'echo "cat notes.txt"' }, { command: 'cat notes.txt' }]);
+    await ask(['rm -r build']);
+    expect(fetch.calls[1].body.commands).toEqual([]);
+    await ask(['ls -la'], undefined);
+    expect(fetch.calls[2].body.commands).toEqual([]);
+  });
+
+  it('adds no commands to an ask that is not shell', async () => {
+    const { hooks, fetch } = await setup({ 'grant.check': { allow: false } });
+    await hooks['tool.execute.before']({ tool: 'shell', sessionID: SES, agent: 'build', messageID: MSG, id: CALL, input: { command: 'ls' } });
+    await hooks['permission.evaluate']({ sessionID: SES, action: 'edit', resources: ['a.ts'], source: { type: 'tool', messageID: MSG, id: CALL }, effect: 'ask' });
+    expect('commands' in fetch.calls[0].body).toBe(false);
+  });
+
   it('does not ask the daemon when the effect is already allow', async () => {
     const { hooks, fetch } = await setup({ 'grant.check': { allow: true } });
     const e = { sessionID: SES, action: 'question', resources: ['*'], effect: 'allow' };
@@ -238,6 +274,28 @@ describe('yuri opencode plugin', () => {
     const { tools } = await setup({ recall: null });
     const recall = tools.find((t) => t.name === 'recall')!;
     await expect(recall.execute({ query: 'q' }, toolCtx)).resolves.toEqual({ content: '' });
+  });
+
+  it('takes her server\'s password and config out of every command\'s environment', async () => {
+    const c = fakeCtx();
+    (c.ctx as any).shell = { hook: (name: string, cb: any) => { c.hooks[`shell.${name}`] = cb; return Promise.resolve({ dispose: async () => { c.disposed.push(`shell.${name}`); } }); } };
+    vi.stubGlobal('fetch', fakeFetch({}).fn);
+    const cleanup = await plugin.setup(c.ctx as any);
+    const e = { command: 'env', cwd: '/w', timeout: 0, shell: '/bin/zsh', env: { PATH: '/usr/bin', HOME: '/home/u', OPENCODE_PASSWORD: 'pw', OPENCODE_SERVER_PASSWORD: 'old', OPENCODE_CONFIG_CONTENT: '{"token":"t"}' } as Record<string, string | undefined> };
+    await c.hooks['shell.create.before'](e);
+    // opencode drops undefined values before it starts the command.
+    expect(e.env).toEqual({ PATH: '/usr/bin', HOME: '/home/u', OPENCODE_PASSWORD: undefined, OPENCODE_SERVER_PASSWORD: undefined, OPENCODE_CONFIG_CONTENT: undefined });
+    await (cleanup as () => Promise<void>)();
+    expect(c.disposed).toContain('shell.create.before');
+  });
+
+  it('still loads on an opencode build with no shell hook', async () => {
+    const { hooks } = await setup();
+    expect(Object.keys(hooks).sort()).toEqual(['permission.evaluate', 'session.context', 'tool.execute.before']);
+  });
+
+  it('a shell event with no environment does not throw', () => {
+    expect(() => onShellCreateBefore({} as any)).not.toThrow();
   });
 
   it('cleanup disposes every registration', async () => {

@@ -811,7 +811,7 @@ export class ToolAgentImpl implements ToolAgent {
     this.registry.register({
       name: 'answer_approval',
       description:
-        "Answers the newest pending approval from the user's own coding agent (Claude Code or OpenCode in their terminal). It works only for the owner's voice and never grants \"always\". It never applies to Yuri's own approvals (those use her own approval cards). If it is refused, say the result aloud.",
+        "Answers the newest pending approval from the user's own coding agent (Claude Code or OpenCode in their terminal) or from one of Yuri's specialists. Call it only after the user has just said to approve or deny that request, never on your own and never for what they said before the request appeared. It works only for the owner's voice and never grants \"always\". Yuri's other approvals (her own thinking, connector writes, rights changes) still need a click on the card. Say the result aloud.",
       parameters: {
         decision: { type: 'string', description: 'approve or deny', required: true, enum: ['approve', 'deny'] },
       },
@@ -1702,6 +1702,7 @@ export class ToolAgentImpl implements ToolAgent {
         model: param('string', 'Model ID to pin for this specialist', false),
         effort: param('string', 'Reasoning effort: "default", "low", "medium", "high", "max"', false),
         permission: param('string', '"readonly" (default), "ask", or "edits" (needs user confirmation)', false),
+        autoMode: param('boolean', 'Auto mode: safe read-only commands run without asking and Yuri decides other commands; dangerous actions still ask. Off by default; turning it on needs user confirmation. Only set it when the user asked for it.', false),
         folders: param('array', 'Allowed absolute project folder paths', false, param('string', 'path')),
         connectors: param('array', 'Allowed connected integration IDs', false, param('string', 'id')),
         skills: param('array', 'Skills or MCP tools to use', false, param('string', 'skill')),
@@ -1729,6 +1730,7 @@ export class ToolAgentImpl implements ToolAgent {
         model: param('string', 'Updated model ID', false),
         effort: param('string', 'Updated reasoning effort', false),
         permission: param('string', 'Updated permission level', false),
+        autoMode: param('boolean', 'Turn auto mode on (needs user confirmation) or off. Only set it when the user asked for it.', false),
         folders: param('array', 'Updated allowed folders', false, param('string', 'path')),
         connectors: param('array', 'Updated allowed connectors', false, param('string', 'id')),
         skills: param('array', 'Updated skills', false, param('string', 'skill')),

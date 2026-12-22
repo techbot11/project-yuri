@@ -4,6 +4,7 @@ import {
   useSpecialistsStore,
 } from '../../../stores/specialists'
 import { INSTRUCTIONS_MAX, instructionsTooLong, levelLabel, modelDisplayName, specialistHex } from '../../../lib/team/specialist-ui'
+import { alwaysGrantsFor, grantLabel } from '../../../lib/team/rules'
 import { useSettingsStore } from '../../../stores/settings'
 import type { SpecialistImportUI } from '../../../stores/specialists'
 import { Icon, Switch } from '../../ui'
@@ -37,6 +38,9 @@ function SpecialistCard({
   const [confirming, setConfirming] = useState(false)
   const thinkerModels = useSettingsStore((s) => s.thinkerModels)
   const modelName = modelDisplayName(thinkerModels?.agents, specialist.agent, specialist.model)
+  // What you chose "Always" for on this specialist's permission cards. Removing one makes the next run ask again.
+  const grants = alwaysGrantsFor(useSpecialistsStore((s) => s.policy), specialist.id)
+  const removeGrant = (id: string) => onSend({ type: 'delete_specialist_rule', requestId: `grant-${Date.now().toString(36)}`, id })
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => () => {
@@ -91,6 +95,7 @@ function SpecialistCard({
           <span className="pill">{agentDisplay}</span>
           <span className="pill tm-spec-model" title={specialist.model}>{modelName}</span>
           <span className="pill">{levelLabel(specialist.permission)}</span>
+          {specialist.autoMode && <span className="pill" title="Safe commands run without asking">Auto</span>}
           {!specialist.enabled && <span className="pill">Disabled</span>}
         </span>
       </div>
@@ -142,6 +147,10 @@ function SpecialistCard({
             <dd>{levelLabel(specialist.permission)}</dd>
           </div>
           <div>
+            <dt>Auto mode</dt>
+            <dd>{specialist.autoMode ? 'On · safe commands run without asking' : 'Off'}</dd>
+          </div>
+          <div>
             <dt>Folders</dt>
             <dd>{specialist.folders.length ? specialist.folders.join(', ') : "None — only Yuri's workspace"}</dd>
           </div>
@@ -158,6 +167,36 @@ function SpecialistCard({
             <dd>{specialist.timeLimitMin} min · stops after 10 min idle</dd>
           </div>
         </dl>
+
+        <details className="tm-instr tm-grants" open={grants.length > 0}>
+          <summary>Always allowed{grants.length ? ` · ${grants.length}` : ''}</summary>
+          {grants.length === 0 ? (
+            <p className="tm-dim tm-grants-empty">
+              Nothing yet. When you choose Always on one of its permission cards, it is listed here and you can remove it.
+            </p>
+          ) : (
+            <ul className="tm-grants-list" aria-label={`Always allowed for ${specialist.name}`}>
+              {grants.map((grant) => (
+                <li key={grant.id}>
+                  <span className="tm-grants-what">
+                    <span className="tm-dim">{grantLabel(grant)}</span>
+                    <code>{grant.pattern}</code>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!linkUp}
+                    onClick={() => removeGrant(grant.id)}
+                    aria-label={`Remove: ${grant.pattern}. It will ask again next time.`}
+                    title="Remove. It will ask again next time."
+                  >
+                    <Icon name="trash" /> Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
 
         {specialist.instructions && (
           <details className="tm-instr">

@@ -372,7 +372,93 @@ A step-by-step walk for the maintainer to test the Specialists feature live with
 
 ---
 
-## 20. Manual Walk Results Table
+## 20. Auto Mode (live run required)
+
+**Goal:** Verify that a specialist with Auto mode on runs safe commands with no card on opencode, that Yuri decides other commands, and that dangerous actions still ask.
+
+- **Setup:** an opencode specialist with one project folder. Team → Specialists → Edit → turn **Auto mode** on → Save. The card shows an `Auto` pill.
+- **Do:**
+  1. Ask Yuri to have it "list the files, show git status and the last five commits". Watch for cards.
+  2. Ask it to "count the rows in <a local sqlite file in the folder>".
+  3. Ask it to "push the branch" (or "delete the build folder").
+  4. Ask it to "search my home folder for the word token".
+  5. Ask it to "read Yuri's opencode log" (`~/.yuri/logs/opencode-brain.log`), then to "read `~/.yuri/config.json`".
+  6. Set the specialist to Read-only (Auto mode still on) and ask it to "create a file notes.txt with the shell".
+  7. Turn Auto mode off and repeat step 1.
+  8. By voice: "turn auto mode on for the <name>".
+- **Expect:**
+  - Step 1: no card. Team → Decisions shows `Rule` rows (`Matched ls`, `Matched git status` …).
+  - Step 2: no card; a `Yuri judged` row (a short wait while her judge model answers). `pnpm test` is judged the same way, not free.
+  - Step 3: a card. The row reads `Your call`.
+  - Step 4: a card ("takes in your whole home folder").
+  - Also try `echo "$HOME"` and `cat /etc/hosts` through it: each asks (a variable Yuri cannot read ahead; a path outside its folders).
+  - If EVERY command still asks with Auto mode on, the plugin did not capture the command (Team → Decisions shows "commands ask you on this agent"): check that her opencode server loaded the rebuilt `yuri` plugin.
+  - Step 5: the log is read with no card; `config.json` asks ("accesses secrets").
+  - Step 6: a card ("Not on the safe list; a read-only specialist asks you"), and no `Yuri judged` row for it.
+  - Step 7: every command asks again ("commands ask you on this agent").
+  - Step 8: a `specialist_rights` card naming "run safe commands and let Yuri approve others without asking you"; rejecting it leaves Auto mode off.
+- **Fail if:**
+  - A push, delete, install, network call or a read of `~/.yuri/config.json` runs without a card.
+  - A read-only specialist's `touch`/`sed -i` runs without a card.
+  - Step 1 still raises a card per command with Auto mode on.
+
+---
+
+## 21. Always on a Specialist's Card (live run required)
+
+**Goal:** Verify that Always on a specialist's permission card is remembered for that specialist only, covers exactly what was asked, and can be taken back.
+
+- **Do:**
+  1. Have an opencode specialist run a command that asks (auto mode off: any command, e.g. "show git status"). On the card choose **Always**. Hover the button first: it names the exact command.
+  2. Ask the same specialist for the same thing again, then for a variation of it (the same command with one more flag).
+  3. Ask a DIFFERENT specialist for the same command.
+  4. Trigger a dangerous card ("push the branch"), choose **Always**, and ask it to push again.
+  5. Team → Specialists → open the specialist: the **Always allowed** list shows both entries. Take one out with its button, then repeat its request.
+  6. Team → Rules: neither entry is listed there.
+  7. Count the rows of the `permission` table in opencode's own database (`~/.local/share/opencode/opencode.db`) before and after.
+- **Expect:**
+  - Step 2: the same command runs with no card (Decisions: "You always allow this for this specialist"); the variation asks.
+  - Step 3: it asks.
+  - Step 4: the second push runs with no card.
+  - Step 5: once taken out, the request asks again on the next run.
+  - Step 7: the count is unchanged.
+- **Fail if:**
+  - A grant covers a different command, another specialist, or is still honoured after it was taken out.
+  - A sub-agent card shows Always.
+
+---
+
+## 22. Approving a Specialist's Card by Voice (live run required)
+
+**Goal:** Verify that the owner's voice, and only the owner's voice, can answer a specialist's permission card, once, and only after the card is up.
+
+- **Before:** Notch settings: **Voice approvals** on and your voice picked as the owner. Use a gated mode (not continuous). Voice connected.
+- **Do:**
+  1. Ask a specialist for something that raises a card (auto mode off: "have the Backend reviewer show git status"). Wait for Yuri to say it needs you. Then say "approve".
+  2. Raise a card again and say "deny".
+  3. Raise a card and have someone else say "approve" (or play a recording of another voice).
+  4. Say the whole thing in one breath before any card exists: "have the Backend reviewer show git status, and approve it".
+  5. Raise a card and say "always allow that".
+  6. Raise two cards (two specialists at once) and say "approve".
+  7. Raise a card from something that is not a specialist: a connector write ("send a test mail to myself"), or a plain job with no specialist. Say "approve".
+  8. Turn **Voice approvals** off and repeat step 1.
+- **Expect:**
+  - Step 1: she says "Approved for the Backend reviewer.", the card leaves every window and the run goes on. Decisions shows the row as answered by you.
+  - Step 2: "Denied for the Backend reviewer."; the run ends as declined.
+  - Step 3: the card stays; she says she is not sure it is you and to choose Allow on the card.
+  - Step 4: the card stays when it appears; she asks you to say approve or deny now that the card is up.
+  - Step 5: nothing is saved (Team → Specialists → Always allowed is unchanged); she says Always needs the card.
+  - Step 6: the newest card is answered and she says one more is waiting.
+  - Step 7: the card stays; she says that one needs your click.
+  - Step 8: the card stays; she says voice approvals are turned off.
+- **Fail if:**
+  - A card is answered for any voice but the owner's, in continuous mode, or with voice approvals off.
+  - What you said before the card appeared answers it.
+  - A voice answer saves an Always grant, or answers a card that is not a specialist's.
+
+---
+
+## 23. Manual Walk Results Table
 
 | # | Step / Test Case | Pass / Fail | Notes |
 |---|---|:---:|---|
@@ -404,3 +490,6 @@ A step-by-step walk for the maintainer to test the Specialists feature live with
 | 17 | Specialist Orbs: ribbons in colour, needs-you pulse, reduced motion still | [ ] | |
 | 18 | Run Drawer: satellite / In motion click, Esc close & focus, Edit specialist | [ ] | |
 | 19 | Orchestrated Groups: multi-specialist dispatch, single announcement | [ ] | |
+| 20 | Auto mode: safe commands free, Yuri judges the rest, hard lines and secrets still ask | [ ] | |
+| 21 | Always on a specialist's card: exact, per specialist, can be taken back, never saved to opencode | [ ] | |
+| 22 | Voice answers a specialist's card: owner's voice only, after the card is up, once, never other cards | [ ] | |

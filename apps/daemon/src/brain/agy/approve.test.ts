@@ -70,7 +70,8 @@ describe('agyBrainApprove', () => {
     const ask = vi.fn().mockResolvedValue({ allow: true });
     const approve = agyBrainApprove({ runs: t.runs, approvals: { ask } });
     expect(await approve(`brain_${run.id}`, body({ CommandLine: 'git status' }))).toEqual({ decision: 'auto_approve' });
-    expect(ask).toHaveBeenCalledWith(run, 'run_command', { command: 'git status' }, expect.any(AbortSignal));
+    // The card gets exactly {command}; the judgment gets the command and the folder it runs in.
+    expect(ask).toHaveBeenCalledWith(run, 'run_command', { command: 'git status' }, expect.any(AbortSignal), { input: { command: 'git status' }, cwd: '/proj' });
   });
 
   it('reject → deny "The user declined." and the run is interrupted', async () => {
@@ -248,3 +249,24 @@ describe('agy tool lists', () => {
     for (const t of [...AGY_SHELL_TOOLS, ...AGY_SUBAGENT_TOOLS]) expect(tools).toContain(t);
   });
 });
+
+describe('what the judge is given for an agy command', () => {
+  it('gets the command alone and the folder it really runs in, not the text of the card', async () => {
+    const t = setup();
+    const ask = vi.spyOn(t.approvals, 'ask').mockResolvedValue({ allow: false, message: 'no' });
+    const run = t.start({ specialistId: 'sp1' });
+    await t.approve(`brain_${run.id}`, body({ CommandLine: 'cat daemon-token', Cwd: '/home/u/.yuri' }));
+    expect(ask).toHaveBeenCalledWith(run, 'run_command', { command: 'cat daemon-token (in /home/u/.yuri)' }, expect.anything(),
+      { input: { command: 'cat daemon-token' }, cwd: '/home/u/.yuri' });
+    await t.approve(`brain_${run.id}`, body({ CommandLine: 'ls' }));
+    expect(ask).toHaveBeenLastCalledWith(run, 'run_command', { command: 'ls' }, expect.anything(), { input: { command: 'ls' }, cwd: '/proj' });
+  });
+  it('says the command is not whole when agy sent an argument Yuri does not know', async () => {
+    const t = setup();
+    const ask = vi.spyOn(t.approvals, 'ask').mockResolvedValue({ allow: false, message: 'no' });
+    const run = t.start({ specialistId: 'sp1' });
+    await t.approve(`brain_${run.id}`, body({ CommandLine: 'ls', Blocking: true, Mystery: 'x' }));
+    expect(ask.mock.calls[0]![4]).toMatchObject({ partial: true });
+  });
+});
+

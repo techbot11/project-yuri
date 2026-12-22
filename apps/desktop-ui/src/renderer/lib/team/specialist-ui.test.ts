@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { costText, instructionsTooLong, INSTRUCTIONS_MAX, levelLabel, levelSupport, modelDisplayName } from './specialist-ui'
+import { autoModeHint, costText, instructionsTooLong, INSTRUCTIONS_MAX, levelLabel, levelSupport, modelDisplayName } from './specialist-ui'
 import type { SpecialistPermissionUI } from '../../stores/specialists'
 import type { AgentInfo } from '../brain-choice'
 
@@ -94,5 +94,16 @@ describe('levelSupport', () => {
     expect(instructionsTooLong('short text')).toBe(false)
     expect(instructionsTooLong('a'.repeat(INSTRUCTIONS_MAX))).toBe(false)
     expect(instructionsTooLong('a'.repeat(INSTRUCTIONS_MAX + 1))).toBe(true)
+  })
+})
+
+describe('autoModeHint', () => {
+  it('says a read-only specialist still asks for anything off the safe list', () => {
+    expect(autoModeHint('readonly')).toBe('Safe read-only commands inside its folders run without asking. Any other command still asks you.')
+  })
+  it('says Yuri decides the rest for the other levels, and what still asks', () => {
+    const hint = 'Safe read-only commands inside its folders run without asking and Yuri decides the rest. Deleting, installing, the network, secrets and commands that reach outside its folders still ask you.'
+    expect(autoModeHint('ask')).toBe(hint)
+    expect(autoModeHint('edits')).toBe(hint)
   })
 })

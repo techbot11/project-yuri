@@ -19,6 +19,7 @@ import { BRAIN_RUNS_DIR } from './run-files';
 import { RunQuestions } from './run-questions';
 import { BrainRuns, type BrainRun } from './runs';
 import type { JudgeOutcome } from '../specialists/judge';
+import type { CardGrant } from '../specialists/card-grants';
 
 /** Question ids per brain: `yuri-form-cq_c_…` is Claude's, `yuri-form-cq_a_…` agy's. */
 export const CLAUDE_QUESTION_PREFIX = 'cq_c_';
@@ -46,7 +47,9 @@ export interface CliBrainsDeps {
   briefFor(run: BrainRun): Promise<string>;
   /** The connector ids assigned to a specialist, or null for an ordinary run. */
   specialistConnectors?(specialistId: string): Promise<string[] | null>;
-  judge?(run: BrainRun, toolName: string, input: unknown): Promise<JudgeOutcome | null>;
+  judge?(run: BrainRun, toolName: string, input: unknown, real?: { cwd?: string; partial?: boolean }): Promise<JudgeOutcome | null>;
+  /** "Always" on a specialist's card (`specialists/card-grants.ts`). */
+  rememberAlways?(specialistId: string, grant: CardGrant): void;
   hasWindow?(): boolean;
   speakDeny?(run: BrainRun, toolName: string, input: unknown): void;
   /** Claude models the user configured (listed after the aliases). */
@@ -96,7 +99,7 @@ export function createCliBrains(d: CliBrainsDeps): CliBrains {
   const claudeQuestions = new RunQuestions(d.questionTimeoutMs, { prefix: CLAUDE_QUESTION_PREFIX, isLive });
   const claude = new ClaudeBrain({
     runs,
-    approvals: { grants: d.grants, activity: d.activity, judge: d.judge, hasWindow: d.hasWindow, speakDeny: d.speakDeny, ...(d.claude?.approvalTimeoutMs !== undefined ? { timeoutMs: d.claude.approvalTimeoutMs } : {}) },
+    approvals: { grants: d.grants, activity: d.activity, judge: d.judge, rememberAlways: d.rememberAlways, hasWindow: d.hasWindow, speakDeny: d.speakDeny, ...(d.claude?.approvalTimeoutMs !== undefined ? { timeoutMs: d.claude.approvalTimeoutMs } : {}) },
     questions: claudeQuestions,
     endpoint: () => {
       const ep = d.endpoint();
@@ -113,7 +116,7 @@ export function createCliBrains(d: CliBrainsDeps): CliBrains {
 
   let agy: AgyBrain | null = null;
   const agyApprovals: RunApprovals = agyRunApprovals({
-    runs, grants: d.grants, activity: d.activity, judge: d.judge, hasWindow: d.hasWindow, speakDeny: d.speakDeny,
+    runs, grants: d.grants, activity: d.activity, judge: d.judge, rememberAlways: d.rememberAlways, hasWindow: d.hasWindow, speakDeny: d.speakDeny,
     interrupt: (token) => agy?.interrupt(token),
     ...(d.agy?.approvalTimeoutMs !== undefined ? { timeoutMs: d.agy.approvalTimeoutMs } : {}),
   });

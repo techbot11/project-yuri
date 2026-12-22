@@ -30,6 +30,9 @@ describe('permissions store', () => {
     expect(toastOptions(req('per_1', 1))).toEqual({ always: true, openSession: true })
     // The user's own agent (aw-): no opencode link; Always only when the agent offers it.
     expect(toastOptions({ ...req('aw-1', 1), who: 'Claude Code' })).toEqual({ always: false, openSession: false })
+    // A specialist's card: Always only when the daemon says Yuri can remember it for that specialist.
+    expect(toastOptions({ ...req('per_2', 1), always: [], canAlways: false })).toEqual({ always: false, openSession: true })
+    expect(toastOptions({ ...req('cperm_3', 1), always: ['git push origin main'], canAlways: true })).toEqual({ always: true, openSession: true })
     expect(toastOptions({ ...req('aw-2', 1), who: 'Claude Code', always: ['Bash(pnpm test)'] })).toEqual({ always: true, openSession: false })
     // Yuri's own approvals have no session to open.
     expect(toastOptions({ ...req('yuri-1', 1), sessionId: '' })).toEqual({ always: true, openSession: false })

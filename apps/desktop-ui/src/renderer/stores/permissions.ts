@@ -8,6 +8,8 @@ export interface ApprovalRequest {
   kind: string
   patterns: string[]
   always: string[]
+  /** false: no Always on this card (a specialist's ask that cannot be remembered). */
+  canAlways?: boolean
   target?: string
   /** "wants to access files outside its folder" */
   action: string
@@ -57,6 +59,8 @@ export function toastOptions(r: ApprovalRequest): { always: boolean; openSession
   if (r.kind === 'harness_proposal') {
     return { always: false, openSession: false }
   }
+  // A specialist's card says so itself: Always is there only when Yuri can remember it for that specialist.
+  if (r.canAlways === false) return { always: false, openSession: !r.id.startsWith('aw-') && !!r.sessionId }
   const watched = r.id.startsWith('aw-')
   // A connector call by the user's own agent is once-only: the daemon sends an empty `always`.
   const onceOnly = r.id.startsWith('yuri-conn-') && r.always.length === 0

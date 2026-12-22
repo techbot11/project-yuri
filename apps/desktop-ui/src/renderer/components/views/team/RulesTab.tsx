@@ -8,6 +8,7 @@ import {
   KIND_INPUT_LABELS,
   KIND_PLACEHOLDERS,
   type RuleKind,
+  ownRules,
 } from '../../../lib/team/rules'
 
 export interface RulesTabProps {
@@ -27,7 +28,8 @@ interface RuleFormData {
 }
 
 export default function RulesTab({ onSend }: RulesTabProps) {
-  const policy = useSpecialistsStore((s) => s.policy)
+  // What was always allowed from a permission card is listed under its specialist, not here.
+  const policy = ownRules(useSpecialistsStore((s) => s.policy))
   const builtins = useSpecialistsStore((s) => s.builtins)
   const specialists = useSpecialistsStore((s) => s.specialists)
   const opResults = useSpecialistsStore((s) => s.opResults)

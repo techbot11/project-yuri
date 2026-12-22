@@ -7,11 +7,12 @@ import {
 import { useSettingsStore } from '../../stores/settings'
 import { useIntegrationsStore } from '../../stores/integrations'
 import { useConnectionStore } from '../../stores/connection'
-import { levelSupport, levelLabel } from '../../lib/team/specialist-ui'
+import { autoModeHint, levelSupport, levelLabel } from '../../lib/team/specialist-ui'
 import type { SpecialistPrefillUI, SpecialistImportSourceUI } from '../../lib/team/imports'
 import { Icon } from '../ui'
 import { Overlay } from './connector-ui'
 import ModelPicker from '../ui/ModelPicker'
+import Switch from '../ui/Switch'
 import { DEFAULT_TIME_LIMIT, INSTRUCTIONS_MAX, instructionsTooLong, pickColor, SPECIALIST_COLORS, SPECIALIST_TIME_LIMITS, type SpecialistColor, type SpecialistTimeLimit } from '../../lib/team/specialist-ui'
 
 const STARTER_TEMPLATES = {
@@ -73,6 +74,7 @@ export default function SpecialistForm({
 
   const [name, setName] = useState(prefill?.name ?? editing?.name ?? '')
   const [timeLimitMin, setTimeLimitMin] = useState<SpecialistTimeLimit>(editing?.timeLimitMin ?? DEFAULT_TIME_LIMIT)
+  const [autoMode, setAutoMode] = useState(editing?.autoMode ?? false)
   const [color, setColor] = useState<SpecialistColor>(editing?.color ?? pickColor(specialists.filter((s) => s.enabled).map((s) => s.color)))
   const [goodAt, setGoodAt] = useState(prefill?.goodAt ?? editing?.goodAt ?? '')
   const [instructions, setInstructions] = useState(prefill?.instructions ?? editing?.instructions ?? '')
@@ -200,6 +202,7 @@ export default function SpecialistForm({
       name: name.trim(),
       color,
       timeLimitMin,
+      autoMode,
       goodAt: goodAt.trim(),
       instructions: instructions.trim(),
       agent,
@@ -442,6 +445,17 @@ export default function SpecialistForm({
               {currentLevelSupport[permission].reason}
             </span>
           )}
+        </div>
+
+        <div className="field">
+          <Switch
+            id="specialist-auto-mode"
+            title="Auto mode"
+            sub={autoModeHint(permission)}
+            checked={autoMode}
+            onChange={setAutoMode}
+          />
+          {fieldErrors.autoMode && <div className="ferror">{fieldErrors.autoMode}</div>}
         </div>
 
         <div className="field">

@@ -45,6 +45,13 @@ export function levelLabel(perm: SpecialistPermissionUI): string {
   }
 }
 
+/** What the Auto mode switch does at this level (a read-only specialist never rests on Yuri's judgment for a command). */
+export function autoModeHint(perm: SpecialistPermissionUI): string {
+  return perm === 'readonly'
+    ? 'Safe read-only commands inside its folders run without asking. Any other command still asks you.'
+    : 'Safe read-only commands inside its folders run without asking and Yuri decides the rest. Deleting, installing, the network, secrets and commands that reach outside its folders still ask you.'
+}
+
 /** Resolves a specialist model to its friendly label, or its short id when unavailable. */
 export function modelDisplayName(agents: AgentInfo[] | undefined, agent: string, model: string): string {
   return agents?.find((item) => item.agent === agent)?.models.find((item) => item.model === model)?.label

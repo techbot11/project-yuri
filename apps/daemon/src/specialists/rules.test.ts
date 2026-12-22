@@ -63,6 +63,10 @@ describe('specialist rules', () => {
     expect(matchRule(req, [rule({ kind: 'connector', pattern: 'mcp__github__*', decision: 'deny', source: 'user_edit' })])?.decision).toBe('deny');
     expect(matchRule(req, [rule({ kind: 'connector', pattern: 'mcp__github__get', source: 'user_edit' })])).toBeNull();
   });
+  it('keeps what the user always allowed from a card out of rule matching (it is an exact grant, not a prefix)', () => {
+    const rules = [rule({ id: 'a' }), rule({ id: 'g', pattern: 'sqlite3 a.db', source: 'card_always' as any })];
+    expect(rulesFor(rules.map((r) => ({ ...r, specialistId: null })), 'sp1').map((r) => r.id)).toEqual(['a']);
+  });
   it('scopes rules to every specialist or one, and keeps guidance out of matching', () => {
     const all = rule({ id: 'all', pattern: 'pnpm e2e' });
     const mine = rule({ id: 'mine', pattern: 'pnpm e2e', specialistId: 'sp_a' } as any);
@@ -98,5 +102,31 @@ describe('switching shipped defaults off', () => {
     expect(defaultRulesFor('edits', off).some((r) => r.pattern === 'git log')).toBe(false);
     expect(defaultRulesFor('edits', off).some((r) => r.pattern === 'git status')).toBe(true);
     expect(defaultRulesFor('edits').some((r) => r.pattern === 'git log')).toBe(true);
+  });
+});
+
+describe('the read-only command list', () => {
+  const shell = (command: string): JudgeRequest => ({ ...base, command, target: command });
+  const rules = defaultRulesFor('readonly').map((r, i) => ({ ...r, id: `d${i}`, source: 'default' as const, createdAt: 0 }));
+  it.each([
+    'echo hi', 'pwd', 'head -5 a.txt', 'tail -n 3 a.txt', 'wc -l a.txt', 'sort a.txt', 'uniq -c', 'cut -d: -f1 a.txt',
+    'which node', 'file a.bin', 'stat a.txt', 'du -sh .', 'tree -L 2', 'date +%s', 'date -u', 'basename a/b', 'dirname a/b',
+    'realpath a', 'diff a b', 'git rev-parse HEAD', 'git ls-files', 'git blame a.ts', 'git describe --tags',
+    'ls -la 2>&1', 'git status 2>/dev/null', 'ls -la 2>&1 | head -5', 'echo "---" ; git status --short | head -50',
+  ])('allows %s', (command) => {
+    expect(matchRule(shell(command), rules)?.decision).toBe('allow');
+  });
+  it.each([
+    'sort -o out a.txt', 'sort --output=out a', 'sort --compress-program=sh a', 'uniq a out', 'tree -o out',
+    'file -C -m magic', 'date -s 2027-01-01', 'date 010112002027', 'echo hi > a.txt', 'ls 2> err.txt',
+    'env', 'printenv', 'jq . a.json', 'ps aux', 'sed -n 1p a', "awk '{print}' a", 'git grep x', 'ls | sqlite3 a.db',
+    // Quoted, escaped or abbreviated spellings of the same flags (a sandboxed run's rules see the raw words).
+    'sort "-o" out a', 'sort --outp=out a', 'sort --compress-prog=sh a', 'uniq - out', 'tree -oa out', 'rg "--pre" x.sh foo .',
+    'rg --pr\\e x.sh foo .', 'rg --hostname-bin x.sh foo .', 'find . -e\\xec touch x {} +', 'find . -del\\ete', 'git diff "--output=x"',
+    'git log --outpu=x -1', 'git diff --ext', 'file --comp -m magic', 'date --se 2027',
+    // Prints the contents of whatever files a list names: a way to a file outside the folders without naming it.
+    'sort --files0-from=list', 'sort --files0=list',
+  ])('leaves %s to judgment', (command) => {
+    expect(matchRule(shell(command), rules)).toBeNull();
   });
 });

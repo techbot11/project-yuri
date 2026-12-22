@@ -91,7 +91,7 @@ const NOT_SIGNED_IN = "Claude Code isn't signed in — run `claude` in a termina
 export interface ClaudeBrainDeps {
   runs: BrainRuns;
   /** What this brain's RunApprovals (prefix `cperm_`) needs from outside; the brain builds it (it owns interrupt + persist). */
-  approvals: { grants: Pick<RoutineGrants, 'forRun'>; activity: Pick<ActivityLog, 'record'>; timeoutMs?: number; judge?: RunApprovalsDeps['judge']; hasWindow?: RunApprovalsDeps['hasWindow']; speakDeny?: RunApprovalsDeps['speakDeny'] };
+  approvals: { grants: Pick<RoutineGrants, 'forRun'>; activity: Pick<ActivityLog, 'record'>; timeoutMs?: number; judge?: RunApprovalsDeps['judge']; rememberAlways?: RunApprovalsDeps['rememberAlways']; hasWindow?: RunApprovalsDeps['hasWindow']; speakDeny?: RunApprovalsDeps['speakDeny'] };
   questions: RunQuestions;
   /** The loopback endpoint's MCP url; null while it is down (only roll-ups run then). */
   endpoint: () => { url: string } | null;
@@ -321,7 +321,7 @@ export class ClaudeBrain implements Brain {
       runs: deps.runs,
       grants: deps.approvals.grants,
       activity: deps.approvals.activity,
-      judge: deps.approvals.judge, hasWindow: deps.approvals.hasWindow, speakDeny: deps.approvals.speakDeny,
+      judge: deps.approvals.judge, rememberAlways: deps.approvals.rememberAlways, hasWindow: deps.approvals.hasWindow, speakDeny: deps.approvals.speakDeny,
       interrupt: (token) => this.declineRun(token),
       persistAlways: (tool, input) => this.persistAlways(tool, input),
       shellTools: CLAUDE_SHELL_TOOLS,

@@ -471,6 +471,7 @@ export function migrate(db: DB): void {
   addColumnIfMissing(db, 'spend_entries', 'specialist_id', 'TEXT');
   addColumnIfMissing(db, 'specialists', 'color', 'TEXT');
   addColumnIfMissing(db, 'specialists', 'time_limit_min', 'INTEGER');
+  addColumnIfMissing(db, 'specialists', 'auto_mode', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'routines', 'agent', 'TEXT');
   addColumnIfMissing(db, 'routines', 'model', 'TEXT');
   // Indexes on the new columns can only be created once the columns exist.

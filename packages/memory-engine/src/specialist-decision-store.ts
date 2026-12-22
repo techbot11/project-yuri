@@ -8,7 +8,7 @@ export interface DecisionRow { id: string; at: number; runId: string; specialist
 /** `guidance` is a plain-language note the user wrote for Yuri's judgment model; it never matches a request by itself. */
 export type PolicyKind = DecisionKind | 'guidance';
 export interface PolicyRule {
-  id: string; kind: PolicyKind; pattern: string; decision: 'allow' | 'deny'; source: 'user_verdict' | 'user_edit' | 'default'; createdAt: number;
+  id: string; kind: PolicyKind; pattern: string; decision: 'allow' | 'deny'; source: 'user_verdict' | 'user_edit' | 'default' | 'card_always'; createdAt: number;
   /** Only this specialist's runs; null/absent = every specialist. */
   specialistId?: string | null;
 }
