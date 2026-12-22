@@ -96,6 +96,7 @@ import { AgentPlugins } from './notch/agent-plugins';
 import { agentForToken, hasAgentToken, mintAgentToken, restoreAgentToken, revokeAgentToken, snapshotAgentToken } from './notch/agent-tokens';
 import { createClaudeAdapter, createITerm, createOpencodeAdapter, discardTaskFile, writeTaskFile } from '@yuri/agent-watch/node';
 import { saveMemoryFor } from './agents/save-memory';
+import { handleForModel, liveModelsForVoice, toolsForModel } from './live-model';
 import { KNOWN_AGENTS } from '@yuri/shared-types';
 import { SpeechGate } from './speech-gate';
 import { shouldStartSession, endSessionAction, primaryAfterVoiceChange, primaryAfterClaim, claimDecision, shouldRunHeldReconnect } from './session-owners';
@@ -225,7 +226,7 @@ export class DaemonServer {
   /** Serializes injected speech (think results, job/task updates) so Yuri finishes one turn before the next. */
   private speechGate: SpeechGate | null = null;
   /** Latest resumable session handle from Gemini — used to transparently reconnect a long session. */
-  private sessionResumptionHandle: string | null = null;
+  private sessionResumptionHandle: { value: string; model: string } | null = null;
   /** Guards against overlapping reconnect attempts (goAway + close can both fire). */
   private reconnecting = false;
   /** Consecutive failed reconnects — drives backoff and the give-up cap. */
@@ -1941,6 +1942,12 @@ export class DaemonServer {
   /** Per-role Gemini model pools (config override or defaults). */
   private modelGroups(): GeminiModelGroups {
     return this.config.ai.gemini.models ?? DEFAULT_GEMINI_MODEL_GROUPS;
+  }
+
+  /** The Live models for her chosen voice (never empty): some voices exist only on newer models. */
+  private voiceModels(): string[] {
+    const configured = this.modelGroups().voice;
+    return liveModelsForVoice(this.config.voice?.voiceName || 'Kore', configured?.length ? configured : DEFAULT_GEMINI_MODEL_GROUPS.voice);
   }
 
   /** Cached Gemini client for a given key index in the pool. */
@@ -3704,8 +3711,8 @@ ${agentsPromptBlock(agents)}` }] }],
 
     // Pick a healthy key from the pool for the voice model (Live RPD is effectively unlimited,
     // so this rarely rotates, but it uses a non-cooling account when one is available).
-    const voiceModels = this.modelGroups().voice;
-    const voiceModel = voiceModels[0] || 'gemini-3.1-flash-live-preview';
+    const voiceModels = this.voiceModels();
+    const voiceModel = voiceModels[0];
     const voicePick = this.keyPool.pick(voiceModels) ?? { keyIndex: 0, model: voiceModel };
     const ai = this.clientForKey(voicePick.keyIndex);
 
@@ -3713,7 +3720,7 @@ ${agentsPromptBlock(agents)}` }] }],
       "Your name is Yuri. You are a young, confident, witty, and charming female AI assistant. " +
       "You are friendly, highly supportive, and conversational. Keep responses concise.";
 
-    const toolDeclarations = this.toolAgent.getToolDeclarations();
+    const toolDeclarations = toolsForModel(voiceModel, this.toolAgent.getToolDeclarations());
 
     // Load layered personality files (identity/policy/playbook) and user profile.
     const identity = this.readYuriFile('identity.md');
@@ -3934,7 +3941,7 @@ ${agentsPromptBlock(agents)}` }] }],
               // Stash the latest resumable handle so a reconnect restores context.
               const resume = msg.sessionResumptionUpdate;
               if (resume?.resumable && resume.newHandle) {
-                this.sessionResumptionHandle = resume.newHandle;
+                this.sessionResumptionHandle = { value: resume.newHandle, model: voiceModel };
               }
 
               // Server is about to drop us → reconnect proactively (transparent to the user).
@@ -4096,7 +4103,7 @@ ${agentsPromptBlock(agents)}` }] }],
       this.endSessionIfUnowned();
       return;
     }
-    const handle = this.sessionResumptionHandle ?? undefined;
+    const handle = handleForModel(this.sessionResumptionHandle, this.voiceModels()[0]);
     activityLog.record({
       kind: 'system', title: 'session · reconnect', status: 'info',
       detail: `${reason}${handle ? ' — resuming' : ' — fresh'}`,

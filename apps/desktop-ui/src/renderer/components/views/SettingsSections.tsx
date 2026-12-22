@@ -30,6 +30,7 @@ const VOICES = [
   { name: 'Charon', desc: 'Calm and supportive.' },
   { name: 'Fenrir', desc: 'Bold and confident.' },
   { name: 'Orus', desc: 'Firm and steady.' },
+  { name: 'Kira', desc: 'Cool and confident, US West Coast. Uses a newer voice model.' },
 ]
 
 const LANGUAGES = [
