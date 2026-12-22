@@ -626,7 +626,8 @@ pinned build Yuri fetches only when none is installed. Yuri never UPDATES the us
   `exports` is not read): `Resources/daemon/opencode-plugin` in the packaged app (staged by
   `scripts/stage-daemon-deps.mjs` `stagePlugin`, shipped by `extraResources`), else the workspace build
   `packages/opencode-plugin/dist`, so build that package before the daemon. The live check is
-  `brain/opencode-brain.integration.test.ts` (`YURI_OPENCODE_IT=1`; temp HOME, DB copy, free model only).
+  `brain/opencode-brain.integration.test.ts` (`YURI_OPENCODE_IT=1`; temp HOME, DB copy, free model only;
+  `YURI_IT_MODEL=<id>` picks which free model, e.g. the one a real run failed on).
 - **Auth.** A persistent random `OPENCODE_PASSWORD`, given to the spawned server's env ONLY — never
   `process.env`, argv or a log. `makeBrainClient` (`opencode-client.ts`) sends HTTP Basic, username
   **`opencode`**. The brain keeps the password private (`webAccess()` hands it to the opencode window, which
@@ -854,6 +855,11 @@ Scheduled/one-off jobs (`routines/*`), created by voice (`create_routine`) or th
   `ROUTINE_STALL_MS` (3 min) after its session starts is stopped and retried once on the same model with the time left (on
   2026-10-31 a provider stalled the morning brief for its whole 10 min); a second silence, or < 2 min left, fails it "stopped:
   the model sent nothing in 3 min". No new `generateContent` calls anywhere in this feature (§6).
+- **The run prompt spells out the connected-tool calls** (`CONNECTED_TOOLS_HOWTO`, `routines/output.ts`): inside opencode's
+  `execute` code tool they are `tools.yuri.find_connected_tools({query})` / `tools.yuri.use_connected_tool({tool, arguments})`,
+  elsewhere the same two tools under a prefix (`mcp__yuri__` on Claude Code). The two bare names were not enough: on
+  2026-12-22 a free model never tried `tools.yuri`, looked on disk and the web, and reported "no mail tools configured" while
+  the `yuri` MCP was connected. Keep the exact calls in the prompt; the live check (`YURI_OPENCODE_IT=1`) runs it on a free model.
 - **Allow mode (`allowChanges`)** = a per-run grant bound to the run's **session id**
   (`grants.bindSession` as the job creates its session; Yuri knows the id because she created it). No
   token is in any prompt. Two places consult it: the plugin's permission `evaluate` hook asks

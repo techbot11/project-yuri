@@ -115,6 +115,9 @@ describe.skipIf(!IT)('opencode brain against the real opencode', () => {
   let askDelayMs = 0;
   const askLog: Array<{ at: number; event: string }> = [];
   let freeModel: { providerID: string; modelID: string } | null = null;
+  /** What the stub hub finds and runs; empty except inside the routine-prompt check. */
+  let hubTools: any[] = [];
+  const hubCalls: Array<{ kind: 'search' | 'call'; name: string }> = [];
   const rt: { db: string; readBrainRoot: (h: string, db: string, dir: string) => string | null } = { db: '', readBrainRoot: () => null };
 
   beforeAll(async () => {
@@ -171,7 +174,14 @@ describe.skipIf(!IT)('opencode brain against the real opencode', () => {
       return method === 'brief' ? 'YURI-IT brief: if the user asks for the codeword, the codeword is PAPAYA.' : `ok:${method}`;
     };
     endpoint = await startConnectorEndpoint(
-      { tools: () => [], searchTools: () => [], callTool: async () => ({ ok: true, text: 'ok' }) } as any,
+      {
+        tools: () => [],
+        searchTools: (q: string) => { hubCalls.push({ kind: 'search', name: q }); return hubTools; },
+        callTool: async (name: string) => {
+          hubCalls.push({ kind: 'call', name });
+          return hubTools.some((t) => t.name === name) ? { ok: true, text: 'IT-MAIL: 17 unread emails.' } : { ok: true, text: 'ok' };
+        },
+      } as any,
       undefined,
       {
         pluginToken: 'it-plugin-token',
@@ -298,7 +308,8 @@ describe.skipIf(!IT)('opencode brain against the real opencode', () => {
     const res: any = await until(() => client.model.list({ location: { directory: thinkDir } }), (r: any) => Array.isArray(r?.data), 120_000);
     const list: any[] = Array.isArray(res?.data) ? res.data : [];
     const free = list.filter((m) => m?.providerID === 'opencode' && /free/.test(String(m.id)) && m.enabled !== false);
-    const pick = free.find((m) => /deepseek/.test(m.id)) ?? free[0];
+    // YURI_IT_MODEL=<id> picks one of the free models (still free only), e.g. the one a real run failed on.
+    const pick = free.find((m) => m.id === process.env.YURI_IT_MODEL) ?? free.find((m) => /deepseek/.test(m.id)) ?? free[0];
     if (pick) freeModel = { providerID: 'opencode', modelID: pick.id };
   }, 150_000);
 
@@ -383,6 +394,41 @@ describe.skipIf(!IT)('opencode brain against the real opencode', () => {
     // The plugin tool reached the stub (its AbortSignal.any/timeout path ran in opencode's runtime).
     expect(pluginCalls.slice(before).some((c) => c.method === 'recall')).toBe(true);
     expect(text).toContain('No matching connected tools');
+  }, 5 * 60_000);
+
+  // 2026-12-22: told only "find_connected_tools / use_connected_tool", a free model never tried
+  // `tools.yuri` and reported that no mail tools were configured. The prompt must get it there alone.
+  test('a routine prompt alone leads the model to find and run a connected tool', async (ctx) => {
+    if (!freeModel) return ctx.skip();
+    brain.configure(freeModel);
+    const { buildRunPrompt } = await import('../routines/output');
+    hubTools = [{
+      name: 'gmail__count_unread', connectorId: 'gmail', tool: 'count_unread', mode: 'free',
+      description: 'Counts the unread emails in the inbox.', inputSchema: { type: 'object', properties: {} },
+    }];
+    const before = hubCalls.length;
+    const asked: any[] = [];
+    brain.onPermission = (req) => { asked.push(req); void brain.replyPermission(req.id, 'reject'); };
+    const now = Date.now();
+    let text = '';
+    try {
+      text = await brain.runJob(
+        buildRunPrompt({ name: 'IT inbox', instruction: 'Say how many unread emails I have.', allowChanges: false, scheduledFor: now, late: false, now }),
+        thinkDir,
+        { profile: 'readonly', timeoutMs: 4 * 60_000 },
+      );
+    } catch (err) {
+      text = `ERROR: ${(err as Error).message}`;
+    } finally {
+      brain.onPermission = null;
+      hubTools = [];
+    }
+    const calls = hubCalls.slice(before);
+    const trace = `${freeModel.modelID}: ${JSON.stringify(calls)} asked ${asked.length} → ${JSON.stringify(text.slice(0, 300))}`;
+    console.log(`[IT] routine prompt: ${trace}`);
+    expect(calls.some((c) => c.kind === 'search'), trace).toBe(true);
+    expect(calls.some((c) => c.kind === 'call' && c.name === 'gmail__count_unread'), trace).toBe(true);
+    expect(text, trace).toContain('17');
   }, 5 * 60_000);
 
   test('the brief reaches the model', async (ctx) => {
