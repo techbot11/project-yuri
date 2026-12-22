@@ -101,6 +101,19 @@ describe('buildRunPrompt', () => {
   it('an on-time prompt does not mention lateness', () => {
     expect(buildRunPrompt(base)).not.toContain('runs late');
   });
+  it('says exactly how to call the connected tools, in both modes', () => {
+    // On 2026-12-22 a free model was told only the two tool names: it never tried `tools.yuri`,
+    // searched the disk and the web for them, and reported that no mail tools were configured.
+    for (const allowChanges of [true, false]) {
+      const p = buildRunPrompt({ ...base, allowChanges });
+      expect(p).toContain('await tools.yuri.find_connected_tools({ query:');
+      expect(p).toContain('await tools.yuri.use_connected_tool({ tool:');
+      expect(p).toContain('arguments:');
+      // Other agents get the same two tools directly, under a prefix.
+      expect(p).toContain('mcp__yuri__');
+      expect(p).toContain('not files, skills or web searches');
+    }
+  });
 });
 
 describe('appendAutoApproved', () => {

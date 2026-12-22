@@ -13,13 +13,26 @@ export interface RunPromptInput {
   tz?: string;
 }
 
+/**
+ * Where the connected platforms' tools are and the exact call for each way an agent gets them:
+ * opencode runs MCP tools from inside its `execute` code tool as `tools.yuri.*`, Claude Code gets
+ * them directly as `mcp__yuri__*`. The two names alone were not enough: on 2026-12-22 a free model
+ * never tried `tools.yuri`, looked for them on disk and on the web, and reported that no mail or
+ * calendar tools were configured.
+ */
+const CONNECTED_TOOLS_HOWTO = [
+  'Mail, calendar and the other connected platforms are reached through two tools of the "yuri" tool server: find_connected_tools (search by what you want to do) and use_connected_tool (run a result by its full name).',
+  'If you have an "execute" code tool, call them inside its code: `await tools.yuri.find_connected_tools({ query: "email" })`, then `await tools.yuri.use_connected_tool({ tool: "<full name it returned>", arguments: { ... } })`. Otherwise call them directly; their names may carry a prefix such as yuri_ or mcp__yuri__.',
+  'They are not files, skills or web searches, so do not look for them on disk or online. If a call fails, give its error text in DETAILS.',
+];
+
 /** The instruction wrapped for an unattended run, with the reply format `parseRunOutput` reads. */
 export function buildRunPrompt(i: RunPromptInput): string {
   const tz = i.tz ?? systemTimeZone();
   const now = localParts(i.now, tz);
   const lines = [
     `This runs unattended for the routine "${i.name}" — nobody is watching, so do not ask questions; do what you can and report.`,
-    'Use the connected platforms (find_connected_tools / use_connected_tool) to get what you need.',
+    ...CONNECTED_TOOLS_HOWTO,
     `It is now ${formatLocalDate(i.now, tz)} ${now.y}, ${formatLocalTime(i.now, tz)} local time (${tz}).`,
   ];
   if (i.late) {
