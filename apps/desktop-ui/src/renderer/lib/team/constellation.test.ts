@@ -78,10 +78,10 @@ describe('constellation', () => {
     expect(nodes.map((n) => n.id)).toEqual(['t1', 't2', 't3'])
   })
 
-  it('a finished run stays as done until 10 min then drops', () => {
+  it('a finished run stays as done for half a minute then drops', () => {
     const now = 1_000_000
-    const finishedFresh = task({ taskId: 't_fresh', stage: 'done', updatedAt: now - 5 * 60_000 })
-    const finishedOld = task({ taskId: 't_old', stage: 'done', updatedAt: now - 11 * 60_000 })
+    const finishedFresh = task({ taskId: 't_fresh', stage: 'done', updatedAt: now - 20_000 })
+    const finishedOld = task({ taskId: 't_old', stage: 'done', updatedAt: now - 5 * 60_000 })
     const running = task({ taskId: 't_run', stage: 'thinking', updatedAt: now })
 
     const { nodes } = constellation({
@@ -196,3 +196,25 @@ describe('constellation', () => {
     expect(roster[0].id).toBe('sp_2')
   })
 })
+
+describe('finished runs leave the Live map', () => {
+  const done = (over: Record<string, unknown>) => task({ kind: 'think', title: 'x', stage: 'done', ...over } as any)
+  const ids = (tasks: any[], now: number) => constellation({ tasks, specialists: [], now }).nodes.map((n) => n.id)
+  it('a run that finished well stays half a minute, then goes (History keeps it)', () => {
+    const t = done({ taskId: 'a', updatedAt: 100_000 })
+    expect(ids([t], 100_000 + 29_000)).toEqual(['a'])
+    expect(ids([t], 100_000 + 31_000)).toEqual([])
+    expect(ids([done({ taskId: 'c', stage: 'cancelled', updatedAt: 100_000 })], 100_000 + 31_000)).toEqual([])
+  })
+  it('one that failed, was flagged or is blocked on you stays the ten minutes, so it is noticed', () => {
+    const at = 100_000 + 5 * 60_000
+    expect(ids([done({ taskId: 'f', stage: 'failed', updatedAt: 100_000 })], at)).toEqual(['f'])
+    expect(ids([done({ taskId: 'b', stage: 'blocked', updatedAt: 100_000 })], at)).toEqual(['b'])
+    expect(ids([done({ taskId: 'g', flagged: true, updatedAt: 100_000 })], at)).toEqual(['g'])
+    expect(ids([done({ taskId: 'f', stage: 'failed', updatedAt: 100_000 })], 100_000 + 11 * 60_000)).toEqual([])
+  })
+  it('a running one is never dropped', () => {
+    expect(ids([task({ taskId: 'r', updatedAt: 0 } as any)], 60 * 60_000)).toEqual(['r'])
+  })
+})
+

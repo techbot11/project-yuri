@@ -37,7 +37,7 @@ export default function LiveTab({ onSend, onOpenSpecialistsTabWith }: LiveTabPro
     [tasks, specialists, now, decisions, thinkerModels?.agents]
   )
 
-  // Finished runs linger on the map for 10 minutes; only live ones count as working.
+  // Finished runs linger on the map briefly (see `constellation`); only live ones count as working.
   const workingCount = nodes.filter((n) => n.tone === 'working' || n.tone === 'needs').length
   const needsCount = nodes.filter((n) => n.tone === 'needs').length
 
