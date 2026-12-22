@@ -31,7 +31,7 @@ Yuri is built around a **pluggable brain**: she can think with her own opencode 
 ## What Yuri can do
 
 ### Voice conversation
-- **Real-time voice conversation** via Gemini Live (speech in, speech out) on `gemini-3.1-flash-live-preview`.
+- **Real-time voice conversation** via Gemini Live (speech in, speech out) on `gemini-3.1-flash-live-preview` (the voice Kira runs on `gemini-4-live`).
 - **Engagement gate** — Yuri responds only when she's actually being addressed, not to ambient speech or you talking to someone else. Three gate modes: `classifier` (a Gemini call judges "addressed to Yuri?"), `wakeword` ("Hey Yuri" only — cheapest), or `continuous` (Gemini's own turn detection on a live mic stream).
 - **Speaker awareness** — local voiceprints (WeSpeaker ResNet34 on onnxruntime-node) tell speakers apart and recognize returning people across sessions. She greets a recognized person by name.
 - **Barge-in** — interrupt Yuri by speaking; gated on output route (headphones vs speakers).

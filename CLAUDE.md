@@ -973,6 +973,13 @@ and you must not regress these:
 The Live voice model (`gemini-3.1-flash-live-preview`) and embeddings (`gemini-embedding-001`)
 are separate buckets from the cheap flash models.
 
+**The voice can pick the Live model** (`apps/daemon/src/live-model.ts`). Voices in `EXTENDED_LIVE_VOICES` (Kira) exist only
+in Gemini's extended library; `gemini-3.1-flash-live-preview` closes the session on one (1007). `liveModelsForVoice` moves
+those to `gemini-4-live`, never `gemini-live-1` by default (free tier: 20 sessions/day, 5/min, so reconnects would mute her).
+Both newer models run tools in the background by default, so `toolsForModel` marks every tool `BLOCKING`; a resumption handle
+is reused only on the model that issued it (`handleForModel`), so a switch across models starts a fresh session. Live check:
+`apps/e2e/tests/live/voice-switch.live.e2e.test.ts`.
+
 ---
 
 ## 7. Error surfacing

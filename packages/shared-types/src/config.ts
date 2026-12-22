@@ -456,8 +456,11 @@ export interface SettingsDto {
   awareness: { enabled: boolean; urls: boolean };
 }
 
-/** Gemini Live's prebuilt voices. */
-export const GEMINI_LIVE_VOICES = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus'] as const;
+/** Voices from Gemini's extended library. Only some Live models have them (see the daemon's live-model.ts). */
+export const EXTENDED_LIVE_VOICES = ['Kira'] as const;
+
+/** The Gemini Live voices she can be given. */
+export const GEMINI_LIVE_VOICES = ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus', ...EXTENDED_LIVE_VOICES] as const;
 
 export const DEFAULT_CONFIG: YuriConfig = {
   server: { port: 9600, host: 'localhost' },

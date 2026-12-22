@@ -77,6 +77,12 @@ describe('applySettings', () => {
     expect(settingsDto(c).voice).toMatchObject({ language: 'gu-IN', voiceName: 'Aoede' });
   });
 
+  it('accepts the extended-library voice Kira', () => {
+    const c = fresh();
+    expect(applySettings(c, { voice: { voiceName: 'Kira' } })).toMatchObject({ errors: [], reconnectVoice: true });
+    expect(c.voice.voiceName).toBe('Kira');
+  });
+
   it('resets an emptied prompt to the default', () => {
     const c = fresh();
     c.voice.systemPrompt = 'custom';
