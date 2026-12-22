@@ -40,14 +40,30 @@ body {
    line-height: 1.55;
    -webkit-font-smoothing: antialiased;
    /* The desktop shell is a window, not a document: nothing outside the stage
-      may scroll, and dragging a label must not select it. */
+      may scroll. */
    overflow: hidden;
+   /* Text can be selected and copied on every page (a path in a card, an error, a rule, a log line). It
+      used to be off for the whole window with a short opt-in list below, and each new page forgot to
+      opt in. Controls opt OUT instead, so a click or a drag on one never paints a selection. */
+   user-select: text;
+}
+
+/* Things you press, not read. (Window drag regions cannot be selected in the first place.) */
+button,
+summary,
+select,
+[role="button"],
+[role="switch"],
+[role="tab"],
+[role="radio"],
+[role="menuitem"],
+[role="option"],
+.btn,
+.rail {
    user-select: none;
 }
 
-/* Text the user might actually want to copy opts back in — including
-   everything said in a conversation: the dock's thread (.turn-text), the
-   Conversations view (.tx-text) and the tray window's line (.mini-quote). */
+/* Kept for the pages written when selection was opt-in; they are covered by the default now. */
 input,
 textarea,
 code,
