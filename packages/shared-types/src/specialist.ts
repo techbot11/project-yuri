@@ -28,10 +28,13 @@ export interface Specialist {
   id: string; name: string; initials: string; goodAt: string; instructions: string;
   agent: BrainId; model: string; effort: ReasoningEffort; permission: SpecialistPermission;
   folders: string[]; connectors: string[]; skills: string[]; color: SpecialistColor; timeLimitMin: SpecialistTimeLimit; enabled: boolean;
+  /** Auto mode: safe read-only commands run without a card and Yuri's judgment decides other commands, on any
+   *  agent. Hard lines still ask. Off by default; without it, shell on an unsandboxed agent always asks. */
+  autoMode: boolean;
   source: { kind: 'claude-agent' | 'opencode-agent'; path: string; importedAt: number; sha256: string } | null;
   createdAt: number; updatedAt: number; changedBy: 'user' | 'yuri';
 }
-export type SpecialistInput = Pick<Specialist, 'name' | 'goodAt' | 'instructions' | 'agent' | 'model' | 'effort' | 'permission' | 'folders' | 'connectors' | 'skills'> & { initials?: string; color?: SpecialistColor; timeLimitMin?: SpecialistTimeLimit };
+export type SpecialistInput = Pick<Specialist, 'name' | 'goodAt' | 'instructions' | 'agent' | 'model' | 'effort' | 'permission' | 'folders' | 'connectors' | 'skills'> & { initials?: string; color?: SpecialistColor; timeLimitMin?: SpecialistTimeLimit; autoMode?: boolean };
 export const SPECIALIST_LIMITS = { name: 40, initials: 2, goodAt: 160, instructions: 8000 } as const;
 
 export function initialsFor(name: string): string {
@@ -58,6 +61,7 @@ export function validateSpecialistInput(
   if (!['readonly', 'ask', 'edits'].includes(String(v.permission))) errors.permission = 'Unknown permission';
   if (v.color !== undefined && !SPECIALIST_COLORS.some(({ id }) => id === v.color)) errors.color = `color must be one of ${SPECIALIST_COLORS.map(({ id }) => id).join(', ')}`;
   if (v.timeLimitMin !== undefined && !SPECIALIST_TIME_LIMITS.some((m) => m === v.timeLimitMin)) errors.timeLimitMin = `timeLimitMin must be one of ${SPECIALIST_TIME_LIMITS.join(', ')}`;
+  if (v.autoMode !== undefined && typeof v.autoMode !== 'boolean') errors.autoMode = 'autoMode must be true or false';
   for (const key of ['folders', 'connectors', 'skills']) {
     if (!Array.isArray(v[key]) || !(v[key] as unknown[]).every((x) => typeof x === 'string')) errors[key] = `${key} must be an array of strings`;
   }
@@ -79,6 +83,7 @@ export function validateSpecialistInput(
       skills: v.skills as string[],
       ...(v.color === undefined ? {} : { color: v.color as SpecialistColor }),
       ...(v.timeLimitMin === undefined ? {} : { timeLimitMin: v.timeLimitMin as SpecialistTimeLimit }),
+      ...(v.autoMode === undefined ? {} : { autoMode: v.autoMode as boolean }),
     },
   };
 }

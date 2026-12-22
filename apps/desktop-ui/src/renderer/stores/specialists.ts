@@ -18,6 +18,8 @@ export interface SpecialistUI {
   skills: string[]
   color: SpecialistColor
   timeLimitMin: SpecialistTimeLimit
+  /** Auto mode: safe commands run with no card and Yuri decides the rest. Off on a daemon from before it existed. */
+  autoMode?: boolean
   enabled: boolean
   source: { kind: 'claude-agent' | 'opencode-agent'; path: string; importedAt: number; sha256: string } | null
   createdAt: number
@@ -105,7 +107,8 @@ export interface PolicyRuleUI {
   kind: DecisionKind | 'guidance'
   pattern: string
   decision: 'allow' | 'deny'
-  source: 'user_verdict' | 'user_edit' | 'default'
+  /** `card_always`: what you always allowed for one specialist from a permission card (an exact grant, not a rule). */
+  source: 'user_verdict' | 'user_edit' | 'default' | 'card_always'
   createdAt: number
   specialistId: string | null
 }

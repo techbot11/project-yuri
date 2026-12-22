@@ -12,7 +12,7 @@ let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yuri-run-approvals-')); });
 afterEach(() => { vi.useRealTimers(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-function setup(o: { persistAlways?: (t: string, i: unknown) => void; judge?: any; hasWindow?: () => boolean; speakDeny?: (run: BrainRun, toolName: string, input: unknown) => void } = {}) {
+function setup(o: { persistAlways?: (t: string, i: unknown) => void; judge?: any; hasWindow?: () => boolean; speakDeny?: (run: BrainRun, toolName: string, input: unknown) => void; rememberAlways?: (specialistId: string, grant: any) => void } = {}) {
   const runs = new BrainRuns(path.join(dir, 'runs.json'));
   const grants = new RoutineGrants();
   const record = vi.fn();
@@ -23,6 +23,7 @@ function setup(o: { persistAlways?: (t: string, i: unknown) => void; judge?: any
     ...(o.judge ? { judge: o.judge } : {}),
     ...(o.hasWindow ? { hasWindow: o.hasWindow } : {}),
     ...(o.speakDeny ? { speakDeny: o.speakDeny } : {}),
+    ...(o.rememberAlways ? { rememberAlways: o.rememberAlways } : {}),
     shellTools: ['Bash'], subagentTools: ['Agent', 'Task'],
   });
   const cards: PermissionRequest[] = [];
@@ -293,4 +294,37 @@ describe('RunApprovals', () => {
     expect(cards[0]).toMatchObject({ kind: 'bash', target: 'touch x' });
     expect(cards[0]!.id).toMatch(/^aperm_/);
   });
+  it('judges what the caller says really runs (agy: the command alone, in its own folder), and shows the card text', async () => {
+    const judge = vi.fn(async () => ({ decision: 'user', reasonType: 'hard_line', reason: 'accesses secrets', rowId: 'd1' }));
+    const t = setup({ judge, hasWindow: () => true }); const run = t.start({ specialistId: 'sp1' });
+    void t.ra.ask(run, 'Bash', { command: 'cat token (in /home/u/.yuri)' }, new AbortController().signal, { input: { command: 'cat token' }, cwd: '/home/u/.yuri', partial: true });
+    await vi.waitFor(() => expect(t.cards).toHaveLength(1));
+    expect(judge).toHaveBeenCalledWith(run, 'Bash', { command: 'cat token' }, { cwd: '/home/u/.yuri', partial: true });
+    expect(t.cards[0]!.target).toContain('(in /home/u/.yuri)');
+  });
+  it('a specialist\'s card offers exactly what Yuri would remember, and Always saves it for that specialist', async () => {
+    const grant = { kind: 'shell', pattern: 'git push origin main' };
+    const judge = vi.fn(async () => ({ decision: 'user', reasonType: 'hard_line', reason: 'changes or sends repository data', rowId: 'd1', grant }));
+    const rememberAlways = vi.fn();
+    const t = setup({ judge, hasWindow: () => true, rememberAlways }); const run = t.start({ specialistId: 'sp1' });
+    const answer = t.ra.ask(run, 'Bash', { command: 'git push origin main' }, new AbortController().signal);
+    await vi.waitFor(() => expect(t.cards).toHaveLength(1));
+    expect(t.cards[0]).toMatchObject({ always: ['git push origin main'], canAlways: true });
+    t.ra.reply(t.cards[0]!.id, 'always');
+    expect(await answer).toEqual({ allow: true });
+    expect(rememberAlways).toHaveBeenCalledWith('sp1', grant);
+    expect(t.resolved).toEqual([[t.cards[0]!.id, 'always']]);
+  });
+  it('a specialist\'s card with nothing to remember has no Always, and a stray "always" is a yes for once', async () => {
+    const judge = vi.fn(async () => ({ decision: 'user', reasonType: 'hard_line', reason: 'sub-agent requests ask you', rowId: 'd1' }));
+    const rememberAlways = vi.fn();
+    const t = setup({ judge, hasWindow: () => true, rememberAlways }); const run = t.start({ specialistId: 'sp1' });
+    const answer = t.ra.ask(run, 'Bash', { command: 'ls' }, new AbortController().signal);
+    await vi.waitFor(() => expect(t.cards).toHaveLength(1));
+    expect(t.cards[0]).toMatchObject({ always: [], canAlways: false });
+    t.ra.reply(t.cards[0]!.id, 'always');
+    expect(await answer).toEqual({ allow: true });
+    expect(rememberAlways).not.toHaveBeenCalled();
+  });
 });
+

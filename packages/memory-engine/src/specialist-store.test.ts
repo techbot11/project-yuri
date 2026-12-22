@@ -24,6 +24,24 @@ describe('SpecialistStore', () => {
     expect(store.get(s.id)?.source).toMatchObject({ sha256: 'def', importedAt: 20 });
   });
   it('update snapshots the previous state', () => { db = openDb(':memory:'); const store = new SpecialistStore(db); const s = store.create(input, 'user', ''); store.update(s.id, { goodAt: 'new' }, 'yuri', 'tune'); const v = store.versions(s.id)[0]; expect(v.snapshot.goodAt).toBe('Reviews a diff'); expect(v.changedBy).toBe('yuri'); });
+  it('auto mode is off unless set, saved by an update, and snapshotted as it was', () => {
+    db = openDb(':memory:'); const store = new SpecialistStore(db);
+    const s = store.create(input, 'user', '');
+    expect(s.autoMode).toBe(false); expect(store.get(s.id)?.autoMode).toBe(false);
+    expect(store.create({ ...input, name: 'Auto', autoMode: true }, 'user', '').autoMode).toBe(true);
+    expect(store.update(s.id, { autoMode: true }, 'user', 'auto on')?.autoMode).toBe(true);
+    expect(store.get(s.id)?.autoMode).toBe(true);
+    expect(store.versions(s.id)[0]?.snapshot.autoMode).toBe(false);
+  });
+  it('reads a snapshot from before auto mode as off, and restores it that way', () => {
+    db = openDb(':memory:'); const store = new SpecialistStore(db);
+    const s = store.create(input, 'user', ''); const v = store.versions(s.id)[0]!;
+    const legacy = { ...v.snapshot } as Record<string, unknown>; delete legacy.autoMode;
+    db.prepare('UPDATE specialist_versions SET snapshot_json = ? WHERE id = ?').run(JSON.stringify(legacy), v.id);
+    const read = store.versions(s.id)[0]!.snapshot; expect(read.autoMode).toBe(false);
+    store.delete(s.id); expect(store.restore(read, 'user', 'undo').autoMode).toBe(false);
+    expect(store.get(s.id)?.autoMode).toBe(false);
+  });
   it('defaults the time limit to 60, saves a chosen one, and reads a NULL legacy value as 60', () => {
     db = openDb(':memory:'); const store = new SpecialistStore(db);
     expect(store.create(input, 'user', '').timeLimitMin).toBe(60);

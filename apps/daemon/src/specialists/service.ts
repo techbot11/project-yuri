@@ -132,6 +132,7 @@ export class SpecialistService {
       skills: snapshot.skills,
       color: snapshot.color,
       timeLimitMin: snapshot.timeLimitMin,
+      autoMode: snapshot.autoMode,
       enabled: snapshot.enabled,
     };
     const specialist = current
@@ -183,6 +184,6 @@ function cleanPatch(patch: unknown): Record<string, any> {
     if (value === null || value === undefined) return false;
     if (typeof value === 'string' && !value.trim()) return false;
     if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0) return false;
-    return ['name', 'initials', 'goodAt', 'instructions', 'agent', 'model', 'effort', 'permission', 'folders', 'connectors', 'skills', 'color', 'timeLimitMin', 'enabled'].includes(key);
+    return ['name', 'initials', 'goodAt', 'instructions', 'agent', 'model', 'effort', 'permission', 'folders', 'connectors', 'skills', 'color', 'timeLimitMin', 'autoMode', 'enabled'].includes(key);
   }));
 }

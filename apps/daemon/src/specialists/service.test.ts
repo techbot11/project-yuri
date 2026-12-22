@@ -43,6 +43,15 @@ describe('SpecialistService', () => {
     const result = await svc.update(created.id, { name: '', instructions: null, misc: {} }, 'user', 'ignored');
     expect(result.ok && result.specialist.name).toBe('Code reviewer'); db.close();
   });
+  it('saves auto mode from a patch and undo turns it back off', async () => {
+    const { db, store, svc } = setup();
+    const created = await svc.create(input, 'user', 'created'); if (!created.ok) throw new Error('create failed');
+    const id = created.specialist.id;
+    expect(created.specialist.autoMode).toBe(false);
+    expect(await svc.update(id, { autoMode: true }, 'user', 'auto on')).toMatchObject({ ok: true, specialist: { autoMode: true } });
+    expect(svc.undo(store.versions(id)[0]!.id)).toMatchObject({ ok: true, specialist: { autoMode: false } });
+    expect(svc.get(id)?.autoMode).toBe(false); db.close();
+  });
   it('undo of a created version deletes the specialist', async () => {
     const { db, store, svc } = setup();
     const specialist = store.create(input as any, 'user', 'created');

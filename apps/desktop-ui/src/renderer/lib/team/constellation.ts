@@ -78,6 +78,9 @@ export function taskLabelAndInitials(
   return { label: `${agentLabel(t.agent)} job`, initials: t.agent === 'claude' ? 'CC' : t.agent === 'opencode' ? 'OC' : 'AG' }
 }
 
+/** How long a run that finished well stays on the Live map. */
+export const LIVE_DONE_VISIBLE_MS = 30_000
+
 export function constellation(q: {
   tasks: BrainProgress[]
   specialists: SpecialistUI[]
@@ -85,10 +88,14 @@ export function constellation(q: {
   decisions?: DecisionRowUI[]
   agents?: AgentInfo[]
 }): { nodes: NodeModel[]; roster: SpecialistUI[] } {
-  // One node per unfinished (or finished < 10 min) task
-  const activeTasks = q.tasks.filter(
-    (t) => !isFinished(t) || q.now - t.updatedAt < FINISHED_VISIBLE_MS
-  )
+  // One node per unfinished task. A run that finished well stays half a minute (long enough to see "Done")
+  // and then leaves: ten of them at once buried the one still working. One that failed, was flagged or is
+  // blocked on the user keeps its ten minutes so it is noticed. Everything is in History either way.
+  const activeTasks = q.tasks.filter((t) => {
+    if (!isFinished(t)) return true
+    const needsALook = t.stage === 'failed' || t.stage === 'blocked' || t.flagged === true
+    return q.now - t.updatedAt < (needsALook ? FINISHED_VISIBLE_MS : LIVE_DONE_VISIBLE_MS)
+  })
 
   const runningSpecIds = new Set<string>()
   for (const t of activeTasks) {

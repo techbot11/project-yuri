@@ -21,6 +21,7 @@ import type { RoutineGrants } from '../routines/grants';
 import type { PermissionReply, PermissionRequest } from './permissions';
 import type { BrainRun, BrainRuns } from './runs';
 import type { JudgeOutcome } from '../specialists/judge';
+import type { CardGrant } from '../specialists/card-grants';
 
 /** How often an ask that came before its run reported a session looks again. */
 const SESSION_POLL_MS = 250;
@@ -41,7 +42,9 @@ export interface RunApprovalsDeps {
   shellTools: string[];
   subagentTools: string[];
   timeoutMs?: number;
-  judge?: (run: BrainRun, toolName: string, input: unknown) => Promise<JudgeOutcome | null>;
+  judge?: (run: BrainRun, toolName: string, input: unknown, real?: { cwd?: string; partial?: boolean }) => Promise<JudgeOutcome | null>;
+  /** "Always" on a specialist's card: saved as that specialist's own grant (`specialists/card-grants.ts`). */
+  rememberAlways?: (specialistId: string, grant: CardGrant) => void;
   hasWindow?: () => boolean;
   speakDeny?: (run: BrainRun, toolName: string, input: unknown) => void;
 }
@@ -54,6 +57,8 @@ interface Pending {
   build: (sessionId: string) => PermissionRequest;
   /** Null while it waits for the run's session; then the card on screen. */
   card: PermissionRequest | null;
+  /** A specialist's card: what "Always" on it saves. */
+  grant?: CardGrant;
   done: (a: ApprovalAnswer, resolvedAs: string | null) => void;
 }
 
@@ -71,7 +76,11 @@ export class RunApprovals {
     this.timeoutMs = d.timeoutMs ?? APPROVAL_TIMEOUT_MS;
   }
 
-  async ask(run: BrainRun, toolName: string, input: unknown, signal: AbortSignal): Promise<ApprovalAnswer> {
+  /**
+   * `judged`: what really runs, when that is not `input`. `input` is what the card shows; agy's card text is the
+   * command plus "(in <folder>)", which is not a command anyone can check. `partial` = not the whole of it.
+   */
+  async ask(run: BrainRun, toolName: string, input: unknown, signal: AbortSignal, judged?: { input: unknown; cwd?: string; partial?: boolean }): Promise<ApprovalAnswer> {
     const args = (typeof input === 'object' && input !== null && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
     if (signal.aborted) return Promise.resolve({ allow: false, message: WITHDRAWN });
     if (!run.token || this.d.runs.byToken(run.token) !== run) return Promise.resolve({ allow: false, message: 'That run has ended.' });
@@ -84,11 +93,15 @@ export class RunApprovals {
     if (!built.ok) return Promise.resolve({ allow: false, message: built.message });
     const need = built.need;
     let userPrefix = '';
+    let grant: CardGrant | undefined;
 
     if (run.kind === 'job' && run.specialistId && this.d.judge) {
       // Routine grants retain their historical path; specialist asks are independently judged.
-      const outcome = await this.d.judge(run, toolName, input);
+      const outcome = judged
+        ? await this.d.judge(run, toolName, judged.input, { ...(judged.cwd ? { cwd: judged.cwd } : {}), ...(judged.partial ? { partial: true } : {}) })
+        : await this.d.judge(run, toolName, input);
       if (outcome) {
+        grant = outcome.grant;
         if (outcome.decision === 'allow') return { allow: true };
         if (outcome.decision === 'deny') {
           if (!this.spokenDenies.has(run.token)) {
@@ -113,11 +126,12 @@ export class RunApprovals {
     const kind = shell ? 'bash' : subagent ? 'task' : need.kind === 'agent_write' ? 'edit' : toolName;
     const action = `${userPrefix}${subagent ? 'wants to start a sub-agent' : need.action}`;
     const id = `${this.d.prefix}${crypto.randomUUID()}`;
-    // Never on a specialist's card: a saved rule lands in Yuri's --settings, which specialist runs load, so
-    // Claude would then run it with no prompt at all, past Yuri's judgment and the hard lines.
-    const always = this.d.persistAlways && !run.specialistId ? [need.target] : [];
+    // A specialist's "Always" is never saved to the agent (a rule in Yuri's --settings is loaded by every
+    // specialist run, and Claude would then not ask at all). It is saved as that specialist's own grant, which
+    // the judgment honours: the card offers exactly that, or no Always when there is nothing to remember.
+    const always = run.specialistId ? (grant ? [grant.pattern] : []) : this.d.persistAlways ? [need.target] : [];
     const build = (sessionId: string): PermissionRequest => ({
-      id, sessionId, directory: run.cwd, kind, patterns: [need.target], always,
+      id, sessionId, directory: run.cwd, kind, patterns: [need.target], always, ...(run.specialistId ? { canAlways: !!grant } : {}),
       target: need.target, action, askedAt: Date.now(),
     });
 
@@ -126,7 +140,7 @@ export class RunApprovals {
       const onAbort = () => this.finish(id, { allow: false, message: WITHDRAWN }, 'expired');
       const timer = setTimeout(() => this.finish(id, { allow: false, message: TIMED_OUT }, 'expired'), this.timeoutMs);
       const entry: Pending = {
-        id, run, toolName, input: args, build, card: null,
+        id, run, toolName, input: args, build, card: null, ...(grant ? { grant } : {}),
         done: (a, resolvedAs) => {
           clearTimeout(timer);
           if (poll) clearInterval(poll);
@@ -164,7 +178,16 @@ export class RunApprovals {
       return { ok: true };
     }
     let as: PermissionReply = 'once';
-    if (reply === 'always' && this.d.persistAlways && !p.run.specialistId) {
+    if (reply === 'always' && p.run.specialistId) {
+      if (p.grant) {
+        try {
+          this.d.rememberAlways?.(p.run.specialistId, p.grant);
+          as = 'always';
+        } catch (e) {
+          console.error('[YURI:brain] "Always" for a specialist was not saved:', e);
+        }
+      }
+    } else if (reply === 'always' && this.d.persistAlways) {
       try {
         this.d.persistAlways(p.toolName, p.input);
         as = 'always';

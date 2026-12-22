@@ -693,6 +693,15 @@ button.chip.tm-idle:hover {
 .tm-import-offer .row-main { min-width: 0; }
 .tm-import-duplicate { color: var(--warn); font-size: 11px; }
 .tm-import-long { color: var(--warn); font-size: 11px; }
+/* What you always allowed for this specialist from its permission cards: exact, one per row, removable. */
+.tm-grants-empty { margin: 6px 0 0; font-size: 12.5px; }
+.tm-grants-list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.tm-grants-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; }
+.tm-grants-list li + li { border-top: 1px solid var(--line); }
+.tm-grants-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; }
+.tm-grants-what code { font-family: var(--mono); font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.tm-grants-list .btn { flex: none; }
+
 .tm-instr-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 4px; }
 .tm-instr-foot .ferror { margin-top: 0; }
 .tm-instr-count { margin-left: auto; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }

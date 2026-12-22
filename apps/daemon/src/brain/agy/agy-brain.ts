@@ -98,8 +98,8 @@ export interface AgyBrainDeps {
   now?: () => number;
 }
 
-/** The lane's RunApprovals: `aperm_` cards, agy's shell and sub-agent tools always asked, no "Always". */
-export function agyRunApprovals(d: Pick<RunApprovalsDeps, 'runs' | 'grants' | 'activity' | 'interrupt' | 'timeoutMs'> & Partial<Pick<RunApprovalsDeps, 'judge' | 'hasWindow' | 'speakDeny'>>): RunApprovals {
+/** The lane's RunApprovals: `aperm_` cards, agy's shell and sub-agent tools always asked; "Always" only on a specialist's card, as Yuri's own grant. */
+export function agyRunApprovals(d: Pick<RunApprovalsDeps, 'runs' | 'grants' | 'activity' | 'interrupt' | 'timeoutMs'> & Partial<Pick<RunApprovalsDeps, 'judge' | 'rememberAlways' | 'hasWindow' | 'speakDeny'>>): RunApprovals {
   return new RunApprovals({ ...d, prefix: 'aperm_', shellTools: [...AGY_SHELL_TOOLS], subagentTools: [...AGY_SUBAGENT_TOOLS] });
 }
 

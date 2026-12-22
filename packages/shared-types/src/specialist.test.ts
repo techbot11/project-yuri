@@ -13,6 +13,12 @@ describe('validateSpecialistInput', () => {
     const r = validateSpecialistInput({ ...good, timeLimitMin: 30 }); expect(r.ok && r.value.timeLimitMin).toBe(30);
     const bad = validateSpecialistInput({ ...good, timeLimitMin: 45 }); expect(!bad.ok && bad.errors.timeLimitMin).toMatch(/15, 30, 60/);
   });
+  it('keeps a given auto mode, leaves it out when not given, and refuses a non-boolean', () => {
+    const on = validateSpecialistInput({ ...good, autoMode: true }); expect(on.ok && on.value.autoMode).toBe(true);
+    const off = validateSpecialistInput({ ...good, autoMode: false }); expect(off.ok && off.value.autoMode).toBe(false);
+    const none = validateSpecialistInput(good); expect(none.ok && 'autoMode' in none.value).toBe(false);
+    const bad = validateSpecialistInput({ ...good, autoMode: 'yes' }); expect(!bad.ok && bad.errors.autoMode).toMatch(/true or false/);
+  });
   it('requires goodAt', () => { const r = validateSpecialistInput({ ...good, goodAt: '' }); expect(!r.ok && r.errors.goodAt).toBeTruthy(); });
   it('rejects a relative folder', () => { const r = validateSpecialistInput({ ...good, folders: ['src'] }); expect(!r.ok && r.errors.folders).toBeTruthy(); });
   it('rejects an unknown permission', () => { const r = validateSpecialistInput({ ...good, permission: 'yolo' }); expect(!r.ok && r.errors.permission).toBeTruthy(); });

@@ -8,7 +8,12 @@ type NewRule = Omit<PolicyRule, 'id' | 'createdAt' | 'source'>;
 /** Shell commands that only read. A default allow still refuses the forms of them that write (`unsafeDefault`). */
 const READ_ONLY_COMMANDS = [
   'git status', 'git diff', 'git log', 'git show', 'git branch',
+  'git rev-parse', 'git ls-files', 'git blame', 'git describe',
   'ls', 'cat', 'rg', 'grep', 'find',
+  // What agents wrap those in (`ls | head`, `echo "---"; git status`). Left out on purpose: `env`, `printenv`
+  // and `jq` print the environment; `ps`, `sed`, `awk` and `git grep` can write or start a program.
+  'echo', 'pwd', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'which', 'file', 'stat', 'du', 'tree', 'date',
+  'basename', 'dirname', 'realpath', 'diff',
 ];
 
 /** Shipped free rules; hard-line checks still run before these rules. */
@@ -76,19 +81,35 @@ const BRANCH_LIST_FLAGS = new Set([
   '--merged', '--no-merged', '--contains', '--no-contains', '--sort', '--color', '--no-color', '--column', '--no-column',
 ]);
 
+const REDIRECT = /^(?:\d?>>?|&>|>\|)/;
+/** Where a redirect may point without writing a file: the null device, the standard streams, another descriptor (`2>&1`). */
+const NOT_A_FILE = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '&1', '&2', '&-']);
+
 /**
  * Forms of a read-only command that write, delete or run another program, so no allow rule (shipped or the
  * user's) covers them; they go on to Yuri's judgment or to the user: any redirection to a file,
- * `rg --pre`, `find -fprint`/`-delete`/`-exec`, `git … --output`, and `git branch` with anything but listing flags.
+ * `rg --pre`, `find -fprint`/`-delete`/`-exec`, `git … --output`, `git branch` with anything but listing flags,
+ * `sort -o`/`--compress-program`, `uniq in out`, `tree -o`, `file -C`, and `date` setting the clock.
  */
 function unsafeDefault(part: string): boolean {
-  const words = part.trim().split(/\s+/).filter(Boolean);
-  if (words.some((word, i) => /^(?:\d?>>?|&>|>\|)/.test(word)
-    && !['/dev/null', '/dev/stdout', '/dev/stderr'].includes(word.replace(/^(?:\d?>>?|&>|>\|)/, '') || words[i + 1] || ''))) return true;
+  // As the program will see them: `"-o"`, `-e\xec` and `--outpu\t` are `-o`, `-exec` and `--output` to it.
+  const words = part.trim().split(/\s+/).filter(Boolean).map((word) => word.replace(/["'\\]/g, '')).filter(Boolean);
+  if (words.some((word, i) => REDIRECT.test(word) && !NOT_A_FILE.has(word.replace(REDIRECT, '') || words[i + 1] || ''))) return true;
+  // The command's own arguments: redirects and their targets are not operands.
+  const args = words.slice(1).filter((word, i, rest) => !REDIRECT.test(word) && !(i > 0 && REDIRECT.test(rest[i - 1]!) && !rest[i - 1]!.replace(REDIRECT, '')));
+  // getopt takes any unambiguous start of a long option: `--outp=x` is `--output=x`.
+  const long = (option: string) => args.some((word) => { const name = word.split('=')[0]!; return name.length >= 3 && option.startsWith(name); });
   const [head, sub] = words;
-  if (head === 'rg' && words.some((w) => /^--pre(?:-glob)?(?:=|$)/.test(w))) return true;
+  // `--files0-from` prints the contents of whatever files a list names, wherever they are.
+  if (head === 'sort' && (args.some((w) => /^-[A-Za-z]*o/.test(w)) || long('--output') || long('--compress-program') || long('--files0-from'))) return true;
+  // `uniq in out` writes `out`; `-` is standard input, so `uniq - out` does too.
+  if (head === 'uniq' && args.filter((w) => w === '-' || !w.startsWith('-')).length >= 2) return true;
+  if (head === 'tree' && (args.some((w) => /^-[A-Za-z]*o/.test(w)) || long('--output'))) return true;
+  if (head === 'file' && (args.some((w) => /^-[A-Za-z]*C/.test(w)) || long('--compile'))) return true;
+  if (head === 'date' && (args.some((w) => /^-s$/.test(w) || !/^[+-]/.test(w)) || long('--set'))) return true;
+  if (head === 'rg' && words.some((w) => /^--(?:pre|pre-glob|hostname-bin)(?:=|$)/.test(w))) return true;
   if (head === 'find' && words.some((w) => /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/i.test(w))) return true;
-  if (head === 'git' && words.some((w) => /^--output(?:=|$)|^--ext-diff$/.test(w))) return true;
+  if (head === 'git' && (long('--output') || long('--ext-diff'))) return true;
   if (head === 'git' && sub === 'branch') {
     return words.slice(2).some((w) => !BRANCH_LIST_FLAGS.has(w.split('=')[0]!) && !/^--(?:merged|no-merged|contains|no-contains|sort)=/.test(w));
   }
@@ -133,8 +154,10 @@ export function matchRule(request: JudgeRequest, rules: PolicyRule[]): PolicyRul
 }
 
 /** The rules that apply to one specialist's runs: unscoped ones plus its own (never guidance — that goes to the judge). */
-export function rulesFor<T extends Pick<PolicyRule, 'kind' | 'specialistId'>>(rules: T[], specialistId: string): T[] {
-  return rules.filter((rule) => rule.kind !== 'guidance' && (!rule.specialistId || rule.specialistId === specialistId));
+export function rulesFor<T extends Pick<PolicyRule, 'kind' | 'specialistId'> & { source?: PolicyRule['source'] }>(rules: T[], specialistId: string): T[] {
+  // Not what the user always allowed from a card either: that is an exact grant (`card-grants.ts`), and matched
+  // here it would become a prefix rule (`sqlite3 a.db` allowing `sqlite3 a.db "DROP …"`).
+  return rules.filter((rule) => rule.kind !== 'guidance' && rule.source !== 'card_always' && (!rule.specialistId || rule.specialistId === specialistId));
 }
 
 /** The user's guidance notes for one specialist's judge prompt. */

@@ -101,4 +101,18 @@ describe('burst texts', () => {
     expect(many).toContain('2 requests');
     expect(many).toContain('ONE short sentence');
   });
+
+  it("tells her the owner may answer by voice only when every request of the burst can be", () => {
+    const voiced = (id: string) => ({ ...item(id, true), voice: true });
+    const one = burstSpeech({ key: 'k', who: 'opencode job ab12', items: [voiced('a')] })!;
+    expect(one).toContain('say approve or deny');
+    expect(one).toContain('answer_approval only after the user says so');
+    expect(one).not.toContain('Do not answer it yourself.');
+    const many = burstSpeech({ key: 'k', who: 'opencode job ab12', items: [voiced('a'), voiced('b')] })!;
+    expect(many).toContain('2 requests');
+    expect(many).toContain('one at a time');
+    const mixed = burstSpeech({ key: 'k', who: 'opencode job ab12', items: [voiced('a'), item('b', true)] })!;
+    expect(mixed).toContain('on screen');
+    expect(mixed).toContain('Do not answer it yourself.');
+  });
 });

@@ -886,13 +886,14 @@ export class BrainRouter {
   // ── Roll-ups ──
 
   /** Tool-free, fast-tier judgment with the ordinary configured fallback order. */
-  async judge(prompt: string, o: { specialistId?: string; runId: string; timeoutMs?: number; label?: string }): Promise<{ text: string; costUsd: number | null } | null> {
+  async judge(prompt: string, o: { specialistId?: string; runId: string; timeoutMs?: number; label?: string; /** Told why when no brain answered (null is returned): each brain tried and its error. */ onFail?: (detail: string) => void }): Promise<{ text: string; costUsd: number | null } | null> {
     const timeoutMs = o.timeoutMs ?? 20_000;
     const plan = this.plan('summary', []);
+    const why: string[] = [];
     for (const { brain, choice } of plan) {
       if (!brain.judge || brain.id === 'agy') continue;
       const tm = this.modelFor(choice, 'fast');
-      if (!tm) continue;
+      if (!tm) { why.push(`${brain.id}: no fast model is set`); continue; }
       try {
         // opencode v2 is silent for 20–40 s before a model's first chunk, so the CLI brains' budget would
         // time almost every judgment out and send it to the user's card.
@@ -908,8 +909,11 @@ export class BrainRouter {
         // A brain that failed after spending (timed out, empty answer) attaches its usage: book it, then walk on.
         const usage = (err as { usage?: Usage } | null)?.usage;
         if (usage) this.onSpend?.({ source: 'judge', agent: brain.id, refId: o.runId, label: o.label ?? 'Yuri judgment', ...(o.specialistId ? { specialistId: o.specialistId } : {}), usage });
+        // Never dropped: "Yuri could not judge" with no reason left a card nobody could explain.
+        why.push(`${brain.id} (${tm.model}): ${errText(err).replace(/\s+/g, ' ').slice(0, 140)}`);
       }
     }
+    try { o.onFail?.(why.join('; ') || 'no brain that can judge is set up'); } catch { /* a note must not fail the judgment */ }
     return null;
   }
 

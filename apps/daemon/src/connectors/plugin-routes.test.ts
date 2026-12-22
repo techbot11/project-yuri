@@ -130,7 +130,7 @@ describe('plugin routes', () => {
       ['notify', 's1', 'done'],
       ['ask', 's1', 'which?'],
       ['delegate', 's1', 'claude', 'fix it', '/tmp/p'],
-      ['grantCheck', 's1', 'edit', ['a.ts']],
+      ['grantCheck', 's1', 'edit', ['a.ts'], []],
     ]);
     expect((await call('nope', {})).status).toBe(404);
     const bad = await call('recall', {});
@@ -348,11 +348,42 @@ describe('plugin routes', () => {
     expect(grants.forSession('ses_run')?.actions).toHaveLength(3);
   });
 
-  it('opencode specialist shell still asks even when a judgment rule would allow it', async () => {
-    const judge = vi.fn(async () => ({ decision: 'user' as const, reasonType: 'hard_line' as const, reason: 'commands ask you on this agent', rowId: 'd1' }));
+  it('an opencode specialist\'s shell follows the judgment (which asks unless its auto mode is on)', async () => {
+    const asks = vi.fn(async () => ({ decision: 'user' as const, reasonType: 'hard_line' as const, reason: 'commands ask you on this agent', rowId: 'd1' }));
+    const off = createPluginDeps(sources({ sessionSpecialistId: async () => 'sp1', judge: asks }));
+    expect(await off.grantCheck('ses_specialist', 'shell', ['git status'])).toEqual({ allow: false });
+    expect(asks).toHaveBeenCalledWith('ses_specialist', 'shell', ['git status'], undefined);
+    const allows = vi.fn(async () => ({ decision: 'allow' as const, reasonType: 'rule' as const, reason: 'Matched git status', rowId: 'd2' }));
+    const on = createPluginDeps(sources({ sessionSpecialistId: async () => 'sp1', judge: allows }));
+    expect(await on.grantCheck('ses_specialist', 'shell', ['git status'], [{ command: 'git status' }])).toEqual({ allow: true });
+    // A sub-agent always asks, whatever the judgment says.
+    expect(await on.grantCheck('ses_specialist', 'subagent', ['*'])).toEqual({ allow: false });
+    const denies = vi.fn(async () => ({ decision: 'deny' as const, reasonType: 'brain' as const, reason: 'no', rowId: 'd3' }));
+    expect(await createPluginDeps(sources({ sessionSpecialistId: async () => 'sp1', judge: denies })).grantCheck('ses_specialist', 'shell', ['x'], [{ command: 'x' }])).toEqual({ allow: false });
+  });
+
+  it('a specialist\'s shell ask is judged on the whole command the plugin captured, every candidate', async () => {
+    const judge = vi.fn(async (_s: string, _a: string, _r: string[], raw?: { command: string }) => ({
+      decision: raw?.command === 'ls -la' ? 'allow' as const : 'user' as const, reasonType: 'rule' as const, reason: 'x', rowId: 'd',
+    }));
     const deps = createPluginDeps(sources({ sessionSpecialistId: async () => 'sp1', judge }));
-    expect(await deps.grantCheck('ses_specialist', 'shell', ['git status'])).toEqual({ allow: false });
-    expect(judge).toHaveBeenCalledWith('ses_specialist', 'shell', ['git status']);
+    expect(await deps.grantCheck('ses_specialist', 'shell', ['ls -la'], [{ command: 'ls -la', workdir: 'apps' }])).toEqual({ allow: true });
+    expect(judge).toHaveBeenLastCalledWith('ses_specialist', 'shell', ['ls -la'], { command: 'ls -la', workdir: 'apps' });
+    // One candidate that must ask is enough to ask.
+    expect(await deps.grantCheck('ses_specialist', 'shell', ['ls -la'], [{ command: 'ls -la' }, { command: 'echo "ls -la"; cat x' }])).toEqual({ allow: false });
+    // No captured command: the judge is told so (and asks).
+    judge.mockClear();
+    expect(await deps.grantCheck('ses_specialist', 'shell', ['ls -la'], [])).toEqual({ allow: false });
+    expect(judge).toHaveBeenCalledWith('ses_specialist', 'shell', ['ls -la'], undefined);
+  });
+
+  it('grant.check reads well-formed commands from the body and drops the rest', async () => {
+    const seen: unknown[] = [];
+    const deps = { grantCheck: async (...a: unknown[]) => { seen.push(a); return { allow: false }; } } as any;
+    await handlePluginCall('grant.check', { sessionID: 's1', action: 'shell', resources: ['ls'], commands: [{ command: 'ls', workdir: 'a' }, { command: 5 }, 'x', { command: 'pwd', workdir: 7 }] }, deps);
+    expect(seen[0]).toEqual(['s1', 'shell', ['ls'], [{ command: 'ls', workdir: 'a' }, { command: 'pwd' }]]);
+    await handlePluginCall('grant.check', { sessionID: 's1', action: 'edit', resources: ['a.ts'] }, deps);
+    expect(seen[1]).toEqual(['s1', 'edit', ['a.ts'], []]);
   });
 
   it('grantCheck records a repeated evaluation of the same action once within a few seconds', async () => {

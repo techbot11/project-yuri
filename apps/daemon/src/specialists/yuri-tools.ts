@@ -50,9 +50,12 @@ export function makeYuriSpecialistTools(d: YuriSpecialistToolsDeps) {
 
         let downgraded = false;
         const connectors = Array.isArray(inp.connectors) ? inp.connectors.map(String) : [];
-        if (permission === 'edits' || connectors.length) {
+        // Only a real boolean counts: a model's "true" or 1 is dropped, never read as on.
+        if (typeof inp.autoMode !== 'boolean') delete inp.autoMode;
+        const auto = inp.autoMode === true;
+        if (permission === 'edits' || connectors.length || auto) {
           const folders = Array.isArray(inp.folders) ? inp.folders.map(String) : [];
-          const need = specialistRightsNeed(name, folders, { edits: permission === 'edits', connectors });
+          const need = specialistRightsNeed(name, folders, { edits: permission === 'edits', connectors, auto });
           const answer = await approvals.ask(need);
           if (answer !== 'yes') {
             if (permission === 'edits') {
@@ -62,6 +65,7 @@ export function makeYuriSpecialistTools(d: YuriSpecialistToolsDeps) {
               permission = support.readonly.ok ? 'readonly' : 'ask';
             }
             inp.connectors = [];
+            if (auto) inp.autoMode = false;
             downgraded = true;
           }
         }
@@ -127,9 +131,18 @@ export function makeYuriSpecialistTools(d: YuriSpecialistToolsDeps) {
           : [];
         const newAgent = typeof clean.agent === 'string' && clean.agent !== specialist.agent ? clean.agent : undefined;
         const widerEdits = raising || (willEdit && (newFolders.length > 0 || newAgent !== undefined));
-        if (widerEdits || newConnectors.length) {
+        // Auto mode lets commands run with no card: turning it ON widens, like `edits`. Only a real boolean counts.
+        if (typeof clean.autoMode !== 'boolean') delete clean.autoMode;
+        const autoOn = clean.autoMode === true && !specialist.autoMode;
+        // In auto mode commands run with no card, so more folders, another agent (Claude's are sandboxed, the
+        // others are not) or a higher level widens what runs unasked, exactly as they do for `edits`.
+        const autoAfter = clean.autoMode === true || (specialist.autoMode && clean.autoMode !== false);
+        const LEVEL = { readonly: 0, ask: 1, edits: 2 } as const;
+        const raised = typeof clean.permission === 'string' && (LEVEL[clean.permission as keyof typeof LEVEL] ?? 0) > LEVEL[specialist.permission];
+        const widerAuto = autoAfter && (autoOn || newFolders.length > 0 || newAgent !== undefined || raised);
+        if (widerEdits || newConnectors.length || widerAuto) {
           const need = specialistRightsNeed(specialist.name, folders, {
-            edits: widerEdits, connectors: newConnectors, ...(widerEdits && newAgent ? { agent: newAgent } : {}),
+            edits: widerEdits, connectors: newConnectors, ...((widerEdits || widerAuto) && newAgent ? { agent: newAgent } : {}), auto: widerAuto,
           });
           const answer = await approvals.ask(need);
           if (answer !== 'yes') {
@@ -137,6 +150,12 @@ export function makeYuriSpecialistTools(d: YuriSpecialistToolsDeps) {
             if (widerEdits && newFolders.length) delete clean.folders;
             if (widerEdits && newAgent) { delete clean.agent; delete clean.model; delete clean.effort; }
             if (newConnectors.length) delete clean.connectors;
+            if (autoOn) delete clean.autoMode;
+            if (widerAuto) {
+              if (raised) delete clean.permission;
+              if (newFolders.length) delete clean.folders;
+              if (newAgent) { delete clean.agent; delete clean.model; delete clean.effort; }
+            }
             downgraded = true;
           }
         }

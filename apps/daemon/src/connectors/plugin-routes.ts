@@ -34,11 +34,15 @@ export interface PluginRouteDeps {
   /** `signal` aborts when the plugin hangs up (its turn was cancelled). */
   ask(sessionID: string, q: string, signal?: AbortSignal, options?: string[]): Promise<string>;
   delegate(sessionID: string, worker: Worker | undefined, task: string, directory?: string, signal?: AbortSignal, specialist?: string): Promise<string | { jobId: string; text: string }>;
-  grantCheck(sessionID: string, action: string, resources: string[]): Promise<{ allow: boolean }>;
+  /** `commands`: the shell tool inputs the plugin captured for this ask (the whole line and its folder); empty when it has none. */
+  grantCheck(sessionID: string, action: string, resources: string[], commands?: RawShellCommand[]): Promise<{ allow: boolean }>;
   specialistCreate?(sessionID: string, input: unknown, reason: string): Promise<string>;
   specialistUpdate?(sessionID: string, id: string | undefined, name: string | undefined, patch: unknown, reason: string): Promise<string>;
   specialistRetire?(sessionID: string, idOrName: string, reason: string): Promise<string>;
 }
+
+/** The shell tool's own input for an ask: opencode's `resources` leave out `cd`, `VAR=x`, `export …` and the tool's `workdir`. */
+export interface RawShellCommand { command: string; workdir?: string }
 
 /** What a delegated job's end becomes for the model. A job still running at the wait cap is a normal
  *  value, never an error: an error invites a retry, and a retry starts the same job twice. */
@@ -116,7 +120,9 @@ export async function handlePluginCall(
       }
       case 'grant.check': {
         const resources = Array.isArray(b.resources) ? b.resources.filter((x): x is string => typeof x === 'string') : [];
-        return ok(await deps.grantCheck(need('sessionID'), need('action'), resources));
+        const commands = (Array.isArray(b.commands) ? b.commands : []).flatMap((c): RawShellCommand[] => (isObject(c) && typeof c.command === 'string' && c.command
+          ? [{ command: c.command, ...(typeof c.workdir === 'string' && c.workdir ? { workdir: c.workdir } : {}) }] : []));
+        return ok(await deps.grantCheck(need('sessionID'), need('action'), resources, commands));
       }
       case 'specialist.create': {
         if (!deps.specialistCreate) throw new PluginError('Specialist management is not available here.');
@@ -188,7 +194,7 @@ export interface PluginSources {
   sessionKind(sessionID: string): Promise<string | undefined>;
   /** Whether the session is itself a specialist run (metadata.yuri.specialistId). */
   sessionSpecialistId?(sessionID: string): Promise<string | undefined>;
-  judge?(sessionID: string, action: string, resources: string[]): Promise<JudgeOutcome | null>;
+  judge?(sessionID: string, action: string, resources: string[], raw?: RawShellCommand): Promise<JudgeOutcome | null>;
   /** Enabled roster for Yuri's think brief and delegated specialists. */
   specialists?(): Specialist[];
   runSpecialist?(
@@ -445,11 +451,21 @@ export function pluginHandlers(src: PluginSources & BrainRunSources, now: () => 
         if (!allowed.includes(worker)) throw new PluginError(`The user didn't ask for ${WORKER_NAMES[worker]} on this task.`);
         return c.delegate(sessionID, worker, task, directory, signal);
       },
-      async grantCheck(sessionID, action, resources) {
+      async grantCheck(sessionID, action, resources, commands = []) {
         if (src.judge && await src.sessionSpecialistId?.(sessionID)) {
+          if (action === 'shell') {
+            // Judged on the whole command the plugin captured, never on `resources` alone. Several candidates
+            // (code mode): every one must be allowed. None captured: the judge is told so, and asks.
+            if (!commands.length) return { allow: (await src.judge(sessionID, action, resources, undefined))?.decision === 'allow' };
+            for (const raw of commands) {
+              if ((await src.judge(sessionID, action, resources, raw))?.decision !== 'allow') return { allow: false };
+            }
+            return { allow: true };
+          }
           const judged = await src.judge(sessionID, action, resources);
-          // Shell and sub-agent permissions on opencode always stay in the user's hands.
-          if (action === 'subagent' || action === 'shell') return { allow: false };
+          // A sub-agent always stays in the user's hands. Shell follows the judgment, which sends every command
+          // to the user unless the specialist's auto mode is on (`SpecialistJudge.decide`).
+          if (action === 'subagent') return { allow: false };
           return { allow: judged?.decision === 'allow' };
         }
         // Every other permission of the grant's own session is lifted (as v1 auto-approved them), but

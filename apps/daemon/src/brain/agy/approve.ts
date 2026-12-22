@@ -40,7 +40,8 @@ const KNOWN_ARGS = new Set(['CommandLine', 'Cwd', 'WaitMsBeforeAsync', 'toolSumm
 /** An arg we don't know that could name a folder: we cannot say where the command runs, so we deny. */
 const FOLDERISH = /cwd|dir|path|folder/i;
 
-type CardInput = { ok: true; input: { command: string } } | { ok: false; reason: string };
+/** `judged`: the command alone and the folder it runs in, for Yuri's judgment (the card text is neither). */
+type CardInput = { ok: true; input: { command: string }; judged: { input: { command: string }; cwd: string; partial?: true } } | { ok: false; reason: string };
 
 /**
  * What the card shows for a hook body. Only run_command is approved (the installed hook matches
@@ -68,7 +69,8 @@ function cardInput(hookInput: unknown, runCwd: string): CardInput {
   const where = typeof args.Cwd === 'string' ? path.resolve(runCwd, args.Cwd) : null;
   let shown = where && where !== path.resolve(runCwd) ? `${command} (in ${where})` : command;
   if (extra.length) shown += ` [${extra.join(' ')}]`;
-  return { ok: true, input: { command: shown } };
+  // An argument Yuri does not know may change what runs: the judgment is then told the command is not whole.
+  return { ok: true, input: { command: shown }, judged: { input: { command }, cwd: where ?? path.resolve(runCwd), ...(extra.length ? { partial: true as const } : {}) } };
 }
 
 export function agyBrainApprove(d: {
@@ -82,7 +84,7 @@ export function agyBrainApprove(d: {
     if (!card.ok) return { decision: 'deny', reason: card.reason };
     // The run's session comes only from agy's own stream: this endpoint's bearer is shared, so the
     // body's conversationId is never trusted to bind one. RunApprovals waits for the stream's.
-    const answer = await d.approvals.ask(run, 'run_command', card.input, signal ?? new AbortController().signal);
+    const answer = await d.approvals.ask(run, 'run_command', card.input, signal ?? new AbortController().signal, card.judged);
     return answer.allow ? { decision: 'auto_approve' } : { decision: 'deny', reason: answer.message ?? 'Denied from Yuri.' };
   };
 }

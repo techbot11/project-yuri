@@ -36,7 +36,7 @@ export interface ApprovalNeed {
 export function specialistRightsNeed(
   name: string,
   folders: string[],
-  widen: { edits?: boolean; connectors?: string[]; agent?: string } = { edits: true },
+  widen: { edits?: boolean; connectors?: string[]; agent?: string; auto?: boolean } = { edits: true },
 ): ApprovalNeed {
   const n = name.replace(/\s+/g, ' ').trim().slice(0, 40) || 'unnamed';
   const f = folders.length ? folders.join(', ') : 'its workspace';
@@ -44,6 +44,7 @@ export function specialistRightsNeed(
     ...(widen.edits ? [`edit files in ${f}`] : []),
     ...(widen.connectors?.length ? [`use ${widen.connectors.join(', ')}`] : []),
     ...(widen.agent ? [`run on ${widen.agent}`] : []),
+    ...(widen.auto ? ['run safe commands and let Yuri approve others without asking you'] : []),
   ];
   return {
     kind: 'specialist_rights',

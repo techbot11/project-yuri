@@ -12,7 +12,7 @@ export interface SpecialistVersion {
 }
 
 const COLUMNS = `id, name, initials, good_at, instructions, agent, model, effort, permission,
-  folders_json, connectors_json, skills_json, enabled, source_json, created_at, updated_at, changed_by, color, time_limit_min`;
+  folders_json, connectors_json, skills_json, enabled, source_json, created_at, updated_at, changed_by, color, time_limit_min, auto_mode`;
 
 /** Maps persisted JSON and SQLite booleans back to the shared contract. */
 function mapRow(row: any): Specialist {
@@ -31,6 +31,7 @@ function mapRow(row: any): Specialist {
     skills: JSON.parse(row.skills_json),
     color: colorForIdIfValid(row.color, row.id),
     timeLimitMin: timeLimitIfValid(row.time_limit_min),
+    autoMode: !!row.auto_mode,
     enabled: !!row.enabled,
     source: row.source_json ? JSON.parse(row.source_json) : null,
     createdAt: row.created_at,
@@ -50,8 +51,9 @@ function timeLimitIfValid(value: unknown): Specialist['timeLimitMin'] {
   return SPECIALIST_TIME_LIMITS.find((m) => m === value) ?? DEFAULT_TIME_LIMIT;
 }
 
-function withSnapshotColor(snapshot: Omit<Specialist, 'color' | 'timeLimitMin'> & { color?: unknown; timeLimitMin?: unknown }): Specialist {
-  return { ...snapshot, color: colorForIdIfValid(snapshot.color, snapshot.id), timeLimitMin: timeLimitIfValid(snapshot.timeLimitMin) };
+/** Snapshots from before a field existed read its default (auto mode: off). */
+function withSnapshotColor(snapshot: Omit<Specialist, 'color' | 'timeLimitMin' | 'autoMode'> & { color?: unknown; timeLimitMin?: unknown; autoMode?: unknown }): Specialist {
+  return { ...snapshot, color: colorForIdIfValid(snapshot.color, snapshot.id), timeLimitMin: timeLimitIfValid(snapshot.timeLimitMin), autoMode: snapshot.autoMode === true };
 }
 
 /** Synchronous persistence for the specialist roster and its undo history. */
@@ -91,6 +93,7 @@ export class SpecialistStore {
       id,
       color: input.color ?? colorForId(id),
       timeLimitMin: input.timeLimitMin ?? DEFAULT_TIME_LIMIT,
+      autoMode: input.autoMode ?? false,
       initials: input.initials?.trim().toUpperCase() || initialsFor(input.name),
       enabled: true,
       source: source ?? null,
@@ -100,7 +103,7 @@ export class SpecialistStore {
     };
     const insert = this.db.prepare(
       `INSERT INTO specialists (${COLUMNS})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     try {
@@ -110,6 +113,7 @@ export class SpecialistStore {
           specialist.agent, specialist.model, specialist.effort, specialist.permission,
           JSON.stringify(specialist.folders), JSON.stringify(specialist.connectors), JSON.stringify(specialist.skills),
           1, specialist.source ? JSON.stringify(specialist.source) : null, now, now, by, specialist.color, specialist.timeLimitMin,
+          specialist.autoMode ? 1 : 0,
         );
         this.saveVersion(specialist, by, reason, now);
       })();
@@ -145,7 +149,7 @@ export class SpecialistStore {
     const update = this.db.prepare(
       `UPDATE specialists SET name = ?, initials = ?, good_at = ?, instructions = ?, agent = ?,
        model = ?, effort = ?, permission = ?, folders_json = ?, connectors_json = ?, skills_json = ?,
-       enabled = ?, updated_at = ?, changed_by = ?, color = ?, time_limit_min = ?, source_json = ? WHERE id = ?`,
+       enabled = ?, updated_at = ?, changed_by = ?, color = ?, time_limit_min = ?, auto_mode = ?, source_json = ? WHERE id = ?`,
     );
 
     try {
@@ -154,7 +158,7 @@ export class SpecialistStore {
         update.run(
           next.name, next.initials, next.goodAt, next.instructions, next.agent, next.model, next.effort,
           next.permission, JSON.stringify(next.folders), JSON.stringify(next.connectors),
-          JSON.stringify(next.skills), next.enabled ? 1 : 0, updatedAt, by, next.color, next.timeLimitMin,
+          JSON.stringify(next.skills), next.enabled ? 1 : 0, updatedAt, by, next.color, next.timeLimitMin, next.autoMode ? 1 : 0,
           next.source ? JSON.stringify(next.source) : null, id,
         );
       })();
@@ -171,13 +175,14 @@ export class SpecialistStore {
     const specialist: Specialist = { ...snapshot, updatedAt: now, changedBy: by };
     this.db.transaction(() => {
       this.db.prepare(
-        `INSERT INTO specialists (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO specialists (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         specialist.id, specialist.name, specialist.initials, specialist.goodAt, specialist.instructions,
         specialist.agent, specialist.model, specialist.effort, specialist.permission,
         JSON.stringify(specialist.folders), JSON.stringify(specialist.connectors), JSON.stringify(specialist.skills),
         specialist.enabled ? 1 : 0, specialist.source ? JSON.stringify(specialist.source) : null,
         specialist.createdAt, specialist.updatedAt, by, specialist.color ?? colorForId(specialist.id), timeLimitIfValid(specialist.timeLimitMin),
+        specialist.autoMode === true ? 1 : 0,
       );
       this.saveVersion(specialist, by, reason, now);
     })();

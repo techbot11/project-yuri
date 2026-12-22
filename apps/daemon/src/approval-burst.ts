@@ -41,6 +41,8 @@ export interface BurstItem {
   target?: string;
   /** Whether this request alone would have been spoken (the job/think is stalled on it). */
   speak?: boolean;
+  /** The owner's voice may answer this one (a specialist's card, with voice approvals set up). */
+  voice?: boolean;
 }
 
 export interface BurstFlush {
@@ -99,10 +101,15 @@ export function burstSpeech(b: BurstFlush): string | null {
   if (!b.items.some((i) => i.speak)) return null;
   const first = b.items[0];
   const what = `it ${first.action}${first.target ? ` (${first.target.slice(0, 200)})` : ''}`;
+  // Only when EVERY request of the burst can be answered by voice: one that needs a click must not be promised.
+  const voice = b.items.every((i) => i.voice);
+  const own = 'Never answer it on your own: call answer_approval only after the user says so.';
   if (b.items.length === 1) {
-    return `[System] ${b.who} is paused waiting for the user's approval: ${what}. ` +
-      'Tell the user in ONE short sentence that it needs their approval on screen. Do not answer it yourself.';
+    return `[System] ${b.who} is paused waiting for the user's approval: ${what}. ` + (voice
+      ? `Tell the user in ONE short sentence what it wants and that they can say approve or deny, or use the card. ${own}`
+      : 'Tell the user in ONE short sentence that it needs their approval on screen. Do not answer it yourself.');
   }
-  return `[System] ${b.who} is paused waiting for the user's approval on ${b.items.length} requests (the first: ${what}). ` +
-    `Tell the user in ONE short sentence that it needs ${b.items.length} approvals on screen, grouped in one card. Do not answer it yourself.`;
+  return `[System] ${b.who} is paused waiting for the user's approval on ${b.items.length} requests (the first: ${what}). ` + (voice
+    ? `Tell the user in ONE short sentence that it needs ${b.items.length} approvals, which they can answer one at a time by saying approve or deny, or all on the card. ${own}`
+    : `Tell the user in ONE short sentence that it needs ${b.items.length} approvals on screen, grouped in one card. Do not answer it yourself.`);
 }

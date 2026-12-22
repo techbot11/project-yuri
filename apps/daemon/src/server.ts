@@ -102,7 +102,7 @@ import { shouldStartSession, endSessionAction, primaryAfterVoiceChange, primaryA
 import { DroppedTurnBreaker, ThinkingState } from './thinking-state';
 import { connectorsPromptInput, connectorsSignature, connectorsThinkerContext, shouldNotify } from './connectors/prompt';
 import { buildActiveMemoryBlock, buildRecentWorkBlock, buildProjectDirsBlock, buildSystemInstruction, buildPersonBlock, buildModelsBlock, buildCapabilityBlock, connectorsPromptBlock, ORCHESTRATION_PLAYBOOK, type CurrentPerson } from './system-instruction';
-import { answerApproval, ownerChoice, ownerUtteranceAt, speakerIsFresh } from './notch/voice-approval';
+import { answerApproval, ownerChoice, ownerUtteranceAt, speakerIsFresh, specialistCards, type OwnCard } from './notch/voice-approval';
 import { configureRecall, embedText, gatherContext } from './brain/recall';
 import { MacPermissionNotices, chromeFailureText } from './mac-permissions/notices';
 import { delegateOutcome, pluginHandlers, PluginError, type BrainRunSources, type NoteResult, type PluginHandlers, type PluginSources } from './connectors/plugin-routes';
@@ -130,6 +130,7 @@ import { scanImports, changedOnDisk } from './specialists/import';
 import { reviewHandback } from './specialists/handback';
 import type { AgentFacts } from './specialists/validate';
 import { SpecialistJudge } from './specialists/judge';
+import { OpencodeCardGrants, rememberGrant, type CardGrant } from './specialists/card-grants';
 import { CLAUDE_SHELL_JUDGEABLE } from './brain/claude/sandbox';
 import { isHarnessEnabled } from './harness/harness-flag';
 import { HarnessLearner } from './harness/learner';
@@ -619,6 +620,8 @@ export class DaemonServer {
   private readonly routines: RoutineService;
   private readonly specialists: SpecialistService;
   private specialistJudge: SpecialistJudge | null = null;
+  /** Pairs Yuri's judgment with the card opencode then raises, so a specialist's "Always" is Yuri's own grant. */
+  private readonly opencodeCardGrants = new OpencodeCardGrants();
   private readonly specialistDecisions = new SpecialistDecisionStore();
   /** Continuous mode: routine results go out through the speech gate after her answer, never
    *  injected on the utterance (it would race Gemini's own turn detection). */
@@ -727,7 +730,8 @@ export class DaemonServer {
       briefFor: (run) => this.brainHandlers().forRun(run).brief(run.sessionId || `brain_${run.id}`),
       // Only asked for a specialist's run, so a specialist that is gone (deleted, undone) gets none, never all.
       specialistConnectors: async (id) => this.specialists.get(id)?.connectors ?? [],
-      judge: (run, toolName, input) => this.judgeRunApproval(run, toolName, input),
+      judge: (run, toolName, input, real) => this.judgeRunApproval(run, toolName, input, real),
+      rememberAlways: (specialistId, grant) => this.rememberSpecialistAlways(specialistId, grant),
       hasWindow: () => this.clients.size > 0,
       speakDeny: (run, _toolName, input) => {
         const target = typeof (input as any)?.command === 'string' ? (input as any).command : run.title;
@@ -783,6 +787,16 @@ export class DaemonServer {
       currentPerson: () => this.currentPerson && { id: this.currentPerson.id, isNew: this.currentPerson.isNew },
       newestPending: () => this.agentWatch.newestPending('approval'),
       reply: (id, reply) => this.agentWatch.reply(id, reply),
+      // Her specialists' cards may be answered by the owner's voice; every other card of her own team needs a click.
+      ownCards: () => this.voiceCards(),
+      replyOwn: (id, reply) => {
+        if (!brain.listPermissions().some((r) => r.id === id)) return false;
+        void this.handlePermissionReply(id, reply);
+        return true;
+      },
+      ownerUtteranceAt: () => ownerUtteranceAt(this.lastUtteranceSpeaker, this.personStore.getOwner()?.id ?? null),
+      ownPending: () => brain.listPermissions().length > this.voiceCards().length
+        || this.approvals.list().length > 0 || this.connectorApprovals.list().length > 0,
     }, decision));
 
     // Let Yuri introspect her own parallel thinking ("what are you working on?").
@@ -912,6 +926,7 @@ export class DaemonServer {
     // each one becomes a toast in every window (and a word from Yuri).
     brain.onPermission = (req) => this.handlePermissionAsked(req);
     brain.onPermissionResolved = (id, reply) => {
+      this.opencodeCardGrants.forget(id);
       this.broadcast({ type: 'permission_resolved', id, reply });
       activityLog.update(`perm-${id}`, {
         status: reply === 'reject' ? 'failed' : reply === 'expired' ? 'info' : 'ok',
@@ -961,6 +976,7 @@ export class DaemonServer {
       defaultsOff: () => this.specialistDefaultsOff(),
       // `row`, as CLAUDE.md §4 names it and the renderer reads it.
       broadcast: (row) => this.broadcast({ type: 'specialist_decision', row }),
+      noteFailure: (detail) => this.noteJudgeFailure(detail),
     });
     this.toolAgent.setSpecialistService(this.specialists);
     this.routines.setBridges({
@@ -2109,7 +2125,7 @@ export class DaemonServer {
         this.memoryStatsMessage(),
         { type: 'activity_snapshot', events: activityLog.list() },
         { type: 'jobs_snapshot', jobs: jobManager.list() },
-        { type: 'permission_snapshot', requests: [...brain.listPermissions().map((r) => this.withJob(r)), ...this.approvals.list(), ...this.agentWatch.current().requests, ...this.connectorApprovals.list().map((r) => this.connectorCard(r))] },
+        { type: 'permission_snapshot', requests: [...brain.listPermissions().map((r) => this.withJob(this.opencodeCardGrants.view(r))), ...this.approvals.list(), ...this.agentWatch.current().requests, ...this.connectorApprovals.list().map((r) => this.connectorCard(r))] },
         this.connectorsStateMessage(),
         this.routinesStateMessage(),
         this.specialistsStateMessage(),
@@ -2323,7 +2339,29 @@ export class DaemonServer {
   /** An "allow changes" routine run's own permissions never get here: the plugin's evaluate
    *  hook asks the daemon's grant check (plugin-routes.ts) and they are allowed in opencode. */
   private handlePermissionAsked(req: PermissionRequest): void {
-    this.askPermissionOnScreen(req);
+    this.askPermissionOnScreen(this.opencodeCardGrants.card(req));
+  }
+
+  /** Yuri's judge did not answer, so a specialist's request went to a card: say why once per ten minutes (§7). */
+  private judgeFailureNotedAt = new Map<string, number>();
+  private noteJudgeFailure(detail: string): void {
+    const now = Date.now();
+    for (const [key, at] of this.judgeFailureNotedAt) if (now - at > 10 * 60_000) this.judgeFailureNotedAt.delete(key);
+    if (this.judgeFailureNotedAt.has(detail)) return;
+    this.judgeFailureNotedAt.set(detail, now);
+    activityLog.record({
+      kind: 'error', status: 'failed', title: "Yuri's judgment didn't answer",
+      detail: `A specialist's request went to you instead. ${detail}`.slice(0, 400),
+    });
+  }
+
+  /** "Always" on a specialist's card: saved as that specialist's own grant, shown under it in Team → Specialists. */
+  private rememberSpecialistAlways(specialistId: string, grant: CardGrant): void {
+    const saved = rememberGrant(this.specialistDecisions, specialistId, grant);
+    if (!saved) return;
+    const name = this.specialists.get(specialistId)?.name ?? 'that specialist';
+    activityLog.record({ kind: 'system', status: 'info', title: `You always allow this for the ${name}`, detail: grant.pattern.slice(0, 200) });
+    this.broadcast(this.specialistPolicySnapshot());
   }
 
   private askPermissionOnScreen(req: PermissionRequest): void {
@@ -2342,7 +2380,18 @@ export class DaemonServer {
       },
     });
     // The session is stalled until someone answers; say so once, out loud (once per burst).
-    this.announceApproval(r, { who, action: req.action, target: req.target, speak: true });
+    this.announceApproval(r, { who, action: req.action, target: req.target, speak: true, ...(this.voiceCanAnswer(req.id) ? { voice: true } : {}) });
+  }
+
+  /** Pending cards raised by a specialist's run: the only cards of her own team a voice may answer. */
+  private voiceCards(): OwnCard[] {
+    return specialistCards(brain.listPermissions(), jobManager.list(), (id) => this.specialists.get(id)?.name);
+  }
+
+  /** Whether to tell her this card can be answered aloud: a specialist's, with voice approvals set up and usable. */
+  private voiceCanAnswer(id: string): boolean {
+    return this.agentWatch.currentSettings()?.voiceApprovals === true && !!this.personStore.getOwner()
+      && !this.liveContinuous && this.speakerId.available && this.voiceCards().some((c) => c.id === id);
   }
 
   /** Every approval id still waiting on a card in Yuri's own brokers or her opencode server. */
@@ -2462,7 +2511,11 @@ export class DaemonServer {
       if (!this.approvals.reply(id, reply)) this.connectorApprovals.reply(id, reply);
       return;
     }
-    const res = await brain.replyPermission(id, reply);
+    // A specialist's card on opencode: "always" is saved as Yuri's grant and opencode is told "once" (its own
+    // "always" would allow a whole pattern for the project, for every session, with nothing of Yuri's asked again).
+    const answer = this.opencodeCardGrants.reply(id, reply);
+    if (answer.remember) this.rememberSpecialistAlways(answer.remember.specialistId, answer.remember.grant);
+    const res = await brain.replyPermission(id, answer.reply);
     if (!res.ok) {
       // Already answered elsewhere (the opencode window) or gone — clear it here too.
       this.broadcast({ type: 'permission_resolved', id, reply: 'expired' });
@@ -2637,17 +2690,29 @@ export class DaemonServer {
       sessionWorkers: (sid) => brain.sessionWorkers(sid),
       sessionKind: (sid) => brain.sessionKind(sid),
       sessionSpecialistId: (sid) => opencodeBrain.sessionSpecialistId(sid),
-      judge: async (sessionID, action, resources) => {
+      judge: async (sessionID, action, resources, raw) => {
         const specialistId = await opencodeBrain.sessionSpecialistId(sessionID);
         const specialist = specialistId ? this.specialists.get(specialistId) : null;
         if (!specialist || !this.specialistJudge) return null;
         const info = await brain.sessionInfo(sessionID).catch(() => null);
         const toolName = action === 'shell' ? 'Bash' : action === 'subagent' ? 'subagent' : action === 'edit' ? 'Edit' : action;
-        const input = action === 'shell' ? { command: resources.join(' ') } : { file_path: resources[0] ?? '', resources };
-        return this.specialistJudge.decide({
+        // opencode sends a line's commands one by one (`ls | head` → ['ls', 'head']): a newline keeps each its own
+        // command for the hard lines and rules. Joined by a space, `cat notes | sh` once read as one `cat`.
+        // What is judged is the shell tool's own input (the whole line, and its `workdir`), captured by the plugin:
+        // opencode's `resources` drop `cd`, `VAR=x`, `export …` and the folder, so a command judged from them is not
+        // the command that runs. With none captured (an older plugin, or it could not tell which call) the judge
+        // is told the command is partial, and asks.
+        const whole = action === 'shell' && raw && !raw.workdir?.startsWith('~') ? raw : undefined;
+        const directory = info?.directory ?? '';
+        const input = action === 'shell' ? { command: whole?.command ?? resources.join('\n') } : { file_path: resources[0] ?? '', resources };
+        const outcome = await this.specialistJudge.decide({
           runId: sessionID, specialistId: specialist.id, agent: 'opencode', task: String(info?.title ?? specialist.name ?? 'Specialist task'),
-          cwd: info?.directory ?? '', recentLog: [], headless: this.clients.size === 0, shellJudgeable: false,
+          cwd: whole?.workdir && directory ? path.resolve(directory, whole.workdir) : directory,
+          recentLog: [], headless: this.clients.size === 0, shellJudgeable: false, partial: action === 'shell' && !whole,
         }, toolName, input);
+        // opencode raises the card itself next: note what its Always should save (or that it has none).
+        if (outcome.decision !== 'allow') this.opencodeCardGrants.noteAsk(sessionID, resources, specialist.id, outcome.grant ?? null);
+        return outcome;
       },
       specialists: () => this.specialists.enabled(),
       runSpecialist: (sessionID, specialist, task, directory, signal) =>
@@ -2660,12 +2725,13 @@ export class DaemonServer {
     };
   }
 
-  private async judgeRunApproval(run: BrainRun, toolName: string, input: unknown) {
+  private async judgeRunApproval(run: BrainRun, toolName: string, input: unknown, real?: { cwd?: string; partial?: boolean }) {
     const judge = this.specialistJudge;
     if (!judge || !run.specialistId) return null;
     const task = brain.tasks.list().find((row) => row.jobId === run.jobId || row.jobId === run.id);
     return judge.decide({
-      runId: run.id, specialistId: run.specialistId, agent: run.agent, task: run.title, cwd: run.cwd,
+      runId: run.id, specialistId: run.specialistId, agent: run.agent, task: run.title, cwd: real?.cwd ?? run.cwd,
+      ...(real?.partial ? { partial: true } : {}),
       recentLog: task?.log.slice(-10).map((entry) => entry.text) ?? [],
       headless: this.clients.size === 0, shellJudgeable: run.shellJudgeable ?? (run.agent === 'claude' && CLAUDE_SHELL_JUDGEABLE),
     }, toolName, input);

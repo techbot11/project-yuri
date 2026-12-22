@@ -15,6 +15,8 @@ export interface PermissionRequest {
   patterns: string[];
   /** What "Always" would allow from now on. */
   always: string[];
+  /** false: this card has no Always (a specialist's ask that cannot be remembered). Absent: as `always` says. */
+  canAlways?: boolean;
   /** The single most telling detail — a file path, a command, a URL. */
   target?: string;
   /** One plain-language line: "wants to read a file outside its folder". */

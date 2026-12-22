@@ -27,7 +27,8 @@ export const HARD_LINE_SUMMARY: readonly string[] = [
   'sudo, kill, launchctl, osascript, keychain tools',
   'The network: curl, wget, ssh, scp, git clone/fetch/pull/push, web fetch and search',
   'Installing packages or tools (npm/pnpm/yarn add, pip install, brew, npx, uvx …)',
-  'Secrets: .env, keys, ~/.ssh, ~/.aws, ~/.yuri, ~/.netrc, ~/.npmrc, gh/kube/docker credentials',
+  'Secrets: .env, keys, ~/.ssh, ~/.aws, ~/.netrc, ~/.npmrc, gh/kube/docker credentials, and ~/.yuri (its logs, job logs and a run\'s own saved output can be read)',
+  'Searching or listing the whole home folder, or anything above it',
   'Anything outside the specialist\'s folders, and commands that can\'t be read safely (eval, $( ), pipes into sh)',
   'Starting sub-agents',
   'Connector writes (sending, posting, creating, deleting in your accounts)',
@@ -52,7 +53,7 @@ const NETWORK_TOOLS = new Set(['webfetch', 'websearch', 'web_fetch', 'web_search
 /** A connector tool whose own name says it only reads (`get_issue`, `listChannels`, `search_messages`). */
 const READ_ONLY_LEAF = /^(?:get|list|search|read|find|fetch|query|view|describe|lookup|count)(?:_|[A-Z]|$)/;
 const WRITE_WORDS = /write|send|post|create|update|delete|merge|remove|close|publish|upload|move|archive|invite|set|add|charge|pay|transfer/i;
-const SEPARATOR = new Set([';', '&&', '||', '|', '\n']);
+const SEPARATOR = new Set([';', '&&', '||', '|', '&', '\n']);
 const REDIRECTS = new Set(['>', '>>', '2>', '&>', '>|']);
 const WRAPPERS = new Set([
   'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'caffeinate',
@@ -190,6 +191,18 @@ function tokenize(command: string): { tokens: string[]; parseable: boolean } {
       continue;
     }
 
+    if (char === '&' && !command.startsWith('&&', index) && !command.startsWith('&>', index)) {
+      // `2>&1`, `>&2`: the descriptor a redirect points at. Any other single `&` ends one command and starts the
+      // next in the background: `ls & git push` once read as one `ls`.
+      if (!buffer.trim() && REDIRECTS.has(tokens[tokens.length - 1] ?? '')) {
+        buffer += char;
+        continue;
+      }
+      flush();
+      tokens.push(char);
+      continue;
+    }
+
     const redirect = ['2>', '&>', '>>', '>|', '>'].find((operator) => {
       if (!command.startsWith(operator, index)) return false;
       return true;
@@ -234,6 +247,11 @@ function hasInlineCode(head: string, args: string[], rawPart: string): boolean {
 
 function hasOpaqueSyntax(command: string): boolean {
   if (/`|\$\s*\(|<<|\beval\b/i.test(command)) return true;
+  const bare = outsideQuotes(command);
+  // `<( )` / `>( )` run a command too: `cat <(curl x)` once matched the `cat` allow rule. A `#` comment hides the
+  // rest of its line from the shell but not from this parser, and a `\` at a line's end glues two lines into one
+  // word: neither can be split safely, so both ask.
+  if (/[<>]\(/.test(bare) || /(?:^|\s)#/.test(bare) || /\\\r?\n/.test(command)) return true;
   const parsed = tokenize(command);
   if (!parsed.parseable) return true;
   let current: string[] = [];
@@ -276,17 +294,23 @@ export function splitCommand(command: string): { parts: string[]; parseable: boo
   return { parts, parseable: true };
 }
 
-function within(candidate: string, roots: string[]): boolean {
+export function within(candidate: string, roots: string[]): boolean {
   return roots.some((root) => candidate === root || candidate.startsWith(`${root}${path.sep}`));
 }
 
-function resolvedPath(value: string, cwd: string, home: string, realpath: (value: string) => string): string {
-  const absolute = absolutePath(value, cwd, home);
+/**
+ * macOS keeps the user's files on a data volume that is also reachable as `/System/Volumes/Data/…`; `realpath`
+ * does not fold the two spellings into one, so `/System/Volumes/Data/Users/u/.yuri` once read as "not in home".
+ */
+const sameVolume = (value: string): string => value.replace(/^\/System\/Volumes\/Data(?=\/)/, '');
+
+export function resolvedPath(value: string, cwd: string, home: string, realpath: (value: string) => string): string {
+  const absolute = sameVolume(absolutePath(value, cwd, home));
   let probe = absolute;
   const suffix: string[] = [];
   while (true) {
     try {
-      return path.resolve(realpath(probe), ...suffix.reverse());
+      return sameVolume(path.resolve(realpath(probe), ...suffix.reverse()));
     } catch {
       const parent = path.dirname(probe);
       if (parent === probe) return absolute;
@@ -375,7 +399,8 @@ function commandHead(words: string[]): { head: string; args: string[] } {
 }
 
 function hasFindAction(words: string[]): boolean {
-  return words.some((word) => ['-delete', '-exec', '-execdir', '-ok', '-okdir'].includes(word.toLowerCase()));
+  // As find will see them: `-e\\xec` and `-"exec"` are `-exec`.
+  return words.some((word) => ['-delete', '-exec', '-execdir', '-ok', '-okdir'].includes(word.replace(/["'\\]/g, '').toLowerCase()));
 }
 
 function gitArguments(args: string[]): { subcommand: string; args: string[]; directories: string[]; config: string[] } {
@@ -410,10 +435,23 @@ function riskyGitConfig(key: string): boolean {
   return /^core\.(?:pager|editor|sshcommand)$/i.test(name) || /^alias\./i.test(name);
 }
 
+/** Shells and interpreters that read their program from standard input when given no script. */
+const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'tcsh', 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'lua', 'deno', 'bun']);
+const ONLY_REPORTS = new Set(['--version', '-v', '-V', '--help', '-h']);
+
 function commandHardLine(command: string): string | null {
   const words = shellWords(command);
   const { head, args } = commandHead(words);
   if (!head) return null;
+  // `cat notes | sh`: the program is whatever comes down the pipe. opencode sends a line's commands one by one,
+  // so the pipe itself is not visible there; the bare interpreter is.
+  if (INTERPRETERS.has(head) && args.every((arg) => arg.startsWith('-')) && !(args.length === 1 && ONLY_REPORTS.has(args[0]!))) {
+    return 'command cannot be safely classified';
+  }
+  // The same thing said out loud: `sh -s`, `sh /dev/stdin`, `bash /dev/fd/0`.
+  if (INTERPRETERS.has(head) && (args.includes('-s') || args.some((arg) => /^\/dev\/(?:stdin|fd\/0)$/.test(arg)))) {
+    return 'command cannot be safely classified';
+  }
   if (WRAPPERS.has(head)) return 'uses an unclassified command wrapper';
   if (head === 'sudo') return 'runs sudo';
   if (head === 'find' && hasFindAction(args)) return 'deletes or runs commands';
@@ -465,13 +503,28 @@ function commandHardLine(command: string): string | null {
   return null;
 }
 
-function isSecret(value: string, cwd: string, home: string, realpath: (value: string) => string): boolean {
+/**
+ * The parts of `~/.yuri` that are not secrets. Its `workspace` is where a specialist with no folders works. A run
+ * may also READ Yuri's logs and job logs, and one saved-output file that opencode named for it (a command's full
+ * output over 2,000 lines or 50 KB goes to a file under her server's data folder). Those two folders themselves
+ * stay closed, so a run cannot list other runs' output. Everything else (tokens, passwords, `config.json`, the
+ * database, run files, voice clips, people) is a secret. `relative` is the real path, relative to the home folder.
+ */
+export function yuriException(relative: string, write: boolean): boolean {
+  if (/^\.yuri\/workspace(?:\/|$)/.test(relative)) return true;
+  if (write) return false;
+  return /^\.yuri\/(?:logs|jobs)(?:\/|$)/.test(relative)
+    || /^\.yuri\/opencode-home\/data\/opencode\/tool-output\/tool_[0-9a-f]{12}[^/]*$/.test(relative)
+    || /^\.yuri\/opencode-home\/data\/opencode\/shell\/[^/]+\/[^/]+\.out$/.test(relative);
+}
+
+export function isSecret(value: string, cwd: string, home: string, realpath: (value: string) => string, write = false): boolean {
   const target = resolvedPath(value, cwd, home, realpath);
   const resolvedHome = resolvedPath(home, cwd, home, realpath);
   const relative = path.relative(resolvedHome, target);
-  return /(^|\/)\.env(?:\.|$)/i.test(target)
-    || /\.(?:pem|key)$/i.test(target)
-    || /^(?:\.ssh|\.aws|\.yuri|\.kube|\.gnupg|\.docker|\.config\/gh|\.config\/gcloud)(?:\/|$)/.test(relative)
+  if (/(^|\/)\.env(?:\.|$)/i.test(target) || /\.(?:pem|key)$/i.test(target)) return true;
+  if (yuriException(relative, write)) return false;
+  return /^(?:\.ssh|\.aws|\.yuri|\.kube|\.gnupg|\.docker|\.config\/gh|\.config\/gcloud)(?:\/|$)/.test(relative)
     || /^(?:\.netrc|\.npmrc|\.pypirc|\.git-credentials)$/.test(relative)
     || /^\.config\/opencode\/[^/]+\.json$/.test(relative);
 }
@@ -496,7 +549,44 @@ function writeTargets(words: string[]): string[] {
 }
 
 function redirectedDevices(value: string): boolean {
-  return ['/dev/null', '/dev/stdout', '/dev/stderr'].includes(value);
+  return ['/dev/null', '/dev/stdout', '/dev/stderr', '&1', '&2', '&-'].includes(value);
+}
+
+const GLOB = /[*?[]/;
+
+/**
+ * Why a path would take in the home folder's secrets without naming one, or null. A search or listing from the
+ * home folder or above it walks into `~/.yuri` and `~/.ssh`; a wildcard can stand for them (`~/.yur*`, `/ho*`).
+ * A wildcard below Yuri's readable folders (`~/.yuri/logs/*.log`) cannot climb out of them.
+ */
+function reachesHome(value: string, cwd: string, home: string, realpath: (value: string) => string): string | null {
+  const glob = GLOB.exec(value);
+  const fixed = glob ? value.slice(0, glob.index) : value;
+  const resolvedHome = resolvedPath(home, cwd, home, realpath);
+  const target = resolvedPath(fixed || '.', cwd, home, realpath);
+  if (!glob) {
+    return target === resolvedHome || `${resolvedHome}${path.sep}`.startsWith(target === path.sep ? target : `${target}${path.sep}`)
+      ? 'takes in your whole home folder' : null;
+  }
+  if (yuriException(path.relative(resolvedHome, target), false)) return null;
+  if (`${resolvedHome}${path.sep}`.startsWith(target)) return 'takes in your whole home folder';
+  return target.startsWith(`${resolvedHome}${path.sep}.`) ? 'accesses secrets' : null;
+}
+
+/** The command with everything inside quotes removed. */
+function outsideQuotes(command: string): string {
+  let out = '';
+  let quote = '';
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index]!;
+    if (quote) {
+      if (char === '\\' && quote === '"') index += 1;
+      else if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '\\') index += 1;
+    else out += char;
+  }
+  return out;
 }
 
 /** Checks immutable safety boundaries before rules or a brain may answer. */
@@ -511,12 +601,22 @@ export function hardLine(
   if (request.network) return { hit: true, reason: 'uses the network' };
 
   const resolve = (value: string, cwd = request.cwd) => resolvedPath(value, cwd, specialist.home, realpath);
-  const roots = specialist.folders.map((folder) => resolve(folder));
+  // A specialist with no folders works in Yuri's workspace (`resolveSpecialistCwd`): that is its one folder.
+  const folders = specialist.folders.length ? specialist.folders : [path.join(specialist.home, '.yuri', 'workspace')];
+  const roots = folders.map((folder) => resolve(folder));
   const outside = (value: string, cwd = request.cwd) => !within(resolve(value, cwd), roots);
 
-  // Secret paths stay protected regardless of permission level or later rules.
+  // Secret paths stay protected regardless of permission level or later rules. Only a read, or opencode asking to
+  // look outside the folder, may use the read-only exceptions under ~/.yuri; an edit or an unknown tool may not.
+  const reading = request.kind === 'read' || request.kind === 'shell' || request.tool === 'external_directory';
   for (const target of request.paths) {
-    if (isSecret(target, request.cwd, specialist.home, realpath)) return { hit: true, reason: 'accesses secrets' };
+    if (isSecret(target, request.cwd, specialist.home, realpath, !reading)) return { hit: true, reason: 'accesses secrets' };
+    // A file tool pointed at the home folder or above it (Grep, Glob, an outside-folder ask) walks into them.
+    // Only file tools: a connector's `path: "/"` is a place in that service, not on this disk.
+    if (request.kind === 'read' || request.tool === 'external_directory') {
+      const reason = reachesHome(target, request.cwd, specialist.home, realpath);
+      if (reason) return { hit: true, reason };
+    }
   }
   if (request.kind === 'read' && isSecret(request.target, request.cwd, specialist.home, realpath)) {
     return { hit: true, reason: 'accesses secrets' };
@@ -562,7 +662,7 @@ export function hardLine(
     }
     for (const target of writeTargets(words)) {
       if (redirectedDevices(target)) continue;
-      if (isSecret(target, cwd, specialist.home, realpath)) return { hit: true, reason: 'accesses secrets' };
+      if (isSecret(target, cwd, specialist.home, realpath, true)) return { hit: true, reason: 'accesses secrets' };
       if (outside(target, cwd)) return { hit: true, reason: `writes outside its folders: ${target}` };
     }
   }
